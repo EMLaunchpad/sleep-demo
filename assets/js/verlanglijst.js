@@ -1,5 +1,5 @@
 /* 2-Sleep voorbeeldshop · verlanglijst (bouwer 2).
-   Toont de bewaarde producten (2s.bewaard) als kaarten, met "In winkelmand" (alleen bij één variant) of "Kies je maat",
+   Toont de bewaarde producten (2s.bewaard) als kaarten, met "In winkelmand" (alleen bij één variant) of "Maak je keuze",
    "Verwijder" en bovenaan "Kom ze testen in Heers" (naar bezoek.html, geen afspraak). Daaronder recent bekeken. */
 (function () {
   'use strict';
@@ -12,7 +12,7 @@
     var item = TS.mandItemVan ? TS.mandItemVan(p) : null;
     var actie;
     if (item) actie = '<button type="button" class="knop knop--zacht" data-bw-mand="' + p.handle + '">In winkelmand<span class="vh"> ' + esc(p.brand + ' ' + p.nameShort) + '</span></button>';
-    else if (p.status === 'beschikbaar') actie = '<a class="knop knop--zacht" href="' + TS.productUrl(p.handle) + '">Kies je maat<span class="vh"> voor ' + esc(p.brand + ' ' + p.nameShort) + '</span></a>';
+    else if (p.status === 'beschikbaar') actie = '<a class="knop knop--zacht" href="' + TS.productUrl(p.handle) + '">Maak je keuze<span class="vh"> voor ' + esc(p.brand + ' ' + p.nameShort) + '</span></a>';
     else actie = '<a class="knop knop--zacht" href="' + R + 'bezoek.html#contact">Vraag naar een alternatief</a>';
     return '<li class="bkaart">' + TS.kaart(p, { sizes: '(min-width: 1280px) 23vw, (min-width: 768px) 31vw, 47vw' }) +
       '<div class="bkaart__acties">' + actie +
@@ -20,6 +20,7 @@
   }
 
   function teken() {
+    if (!window.CATALOG && TS.bewaard.list().length) return;   /* nog niet geladen: "Even geduld" blijft staan */
     var lijst = TS.bewaard.list().map(TS.product).filter(Boolean);
     if (!lijst.length) {
       var f = R + 'assets/img/ui/blog-hoeslakens-kleuren-4x3-600.webp';
@@ -43,7 +44,7 @@
     var bewaard = TS.bewaard.list();
     var l = TS.recent.list().filter(function (h) { return bewaard.indexOf(h) === -1; }).map(TS.product).filter(Boolean);
     if (!l.length) { s.hidden = true; return; }
-    $('[data-rij-spoor]', s).innerHTML = l.map(function (p) { return '<li>' + TS.kaart(p, { sizes: '(min-width: 1024px) 21vw, 45vw' }) + '</li>'; }).join('');
+    TS.metFocus(s, function () { $('[data-rij-spoor]', s).innerHTML = l.map(function (p) { return '<li>' + TS.kaart(p, { sizes: '(min-width: 1024px) 21vw, 45vw' }) + '</li>'; }).join(''); });
     s.hidden = false;
     TS.hartjes();
   }
@@ -61,15 +62,16 @@
       var h = w.getAttribute('data-bw-weg');
       var knoppen = $$('[data-bw-weg]', mount), i = knoppen.indexOf(w);
       var p2 = TS.product(h);
-      TS.bewaard.set(TS.bewaard.list().filter(function (x) { return x !== h; }));
+      if (!TS.bewaard.set(TS.bewaard.list().filter(function (x) { return x !== h; }))) return;
       TS.meld((p2 ? p2.brand + ' ' + p2.nameShort : 'Product') + ' is niet meer bewaard.');
       var na = $$('[data-bw-weg]', mount);
       var doel = na[Math.min(i, na.length - 1)] || $('h1');
       if (doel) { if (doel.tagName === 'H1') doel.setAttribute('tabindex', '-1'); doel.focus(); }
     }
   });
-  TS.on('bewaard', teken);
-  TS.on('catalogus', teken);   /* live uit Shopify: nieuwe prijzen, verdwenen producten (shopify-live.js) */
-  window.addEventListener('storage', function (e) { if (e.key === '2s.bewaard') teken(); });
-  TS.loadCatalog().then(teken);
+  function opnieuw() { TS.metFocus(mount, teken); }
+  TS.on('bewaard', opnieuw);
+  TS.on('catalogus', opnieuw);   /* live uit Shopify: nieuwe prijzen, verdwenen producten (shopify-live.js) */
+  window.addEventListener('storage', function (e) { if (e.key === '2s.bewaard') opnieuw(); });
+  TS.loadCatalog().then(teken, function () { $('.bewaard__tel', mount).textContent = 'We kunnen je bewaarde producten nu niet tonen. Probeer het zo meteen opnieuw.'; });
 })();

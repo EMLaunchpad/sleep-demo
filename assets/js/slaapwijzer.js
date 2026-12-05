@@ -23,12 +23,26 @@
   /* ---------------------------------------------------------------- gegevens */
   var BEDCATS = ['boxsprings', 'luxe-boxsprings', 'matrassen', 'toppers', 'waterbedden'];
   var NATUUR = ['Wol', 'Paardenhaar', 'Katoen', 'Zijde', 'Kasjmier', 'Mohair'];
-  var NIET_HOOFDKUSSEN = /kussensloop|kussenslopen|dekbedovertrek|sierkussen|zitkussen|zit support|reiskussen|beenkussen|bedrugsteun|lendenkussen/i;
   var NOOT = 'De slaapwijzer maakt een eerste keuze uit onze collectie. Liggen en testen in de showroom blijft de beste manier om te kiezen.';
   function cat(p, c) { return (p.categories || []).indexOf(c) > -1; }
   function mat(p, l) { return (p.materials || []).some(function (m) { return l.indexOf(m) > -1; }); }
   function fac(p, k) { return (p.facets && p.facets[k]) || []; }
-  function warm(p, l) { var w = fac(p, 'warmth'); return w.some(function (x) { return l.indexOf(x) > -1; }); }
+  /* warmteklassen van een dekbed (4 = minst warm, 1 = warmst). Dauny en Hästens geven geen klasse maar een woord, van
+     superlight (1 warmtepunt in hun beschrijving) tot warm (5); 2-Sleep noemt zijn klassen ook zo: 4 light, 3 medium, 1 warm. */
+  var WARMTEWOORD = [[/\b(super)?light\b|\bintermediate\b/i, 4], [/\bmedium\b/i, 3], [/\bcosy\b/i, 2], [/\bwarm\b/i, 1]];
+  function klassen(p) {
+    var w = fac(p, 'warmth'), naam = p.title + ' ' + fac(p, 'heat').join(' ');
+    if (w.length) return w.map(Number).filter(Boolean);
+    return WARMTEWOORD.filter(function (x) { return x[0].test(naam); }).map(function (x) { return x[1]; });
+  }
+  /* 3 = past; 0 = onbekend, één klasse ernaast of 4 seizoenen; -4 = het omgekeerde (een licht dekbed voor wie het snel koud heeft) */
+  function warmte(doel) {
+    return function (p) {
+      var af = klassen(p).map(function (k) { return Math.min.apply(null, doel.map(function (d) { return Math.abs(d - k); })); });
+      af = af.length ? Math.min.apply(null, af) : 1;
+      return af === 0 ? 3 : (af === 1 || fac(p, 'warmth').indexOf('duo') > -1 ? 0 : -4);
+    };
+  }
   function hoeken(p) {
     var c = fac(p, 'corner').slice();
     var m = /(\d{1,2})\s*cm hoog/i.exec(p.title || '');
@@ -75,7 +89,7 @@
       vragen: ['soort', 'gevoel', 'maat', 'budget'],
       noot: 'Het beste bed is het bed dat het meest past bij je slaaphouding en lichaamsbouw. Daarom zijn uitgebreid testen en een goede begeleiding nodig.' },
     kussen: { naam: 'Een kussen', woord: ['kussen', 'kussens'], alle: ['kussen', 'kussens'], url: 'collectie/kussens.html',
-      basis: function (p) { return cat(p, 'kussens') && !NIET_HOOFDKUSSEN.test(p.title); },
+      basis: function (p) { return cat(p, 'kussens') && !TS.GEEN_HOOFDKUSSEN.test(p.title); },
       vragen: ['houding', 'vulling', 'budget'],
       noot: 'Test je kussen een week thuis met ons <a class="tlink" href="' + R + 'testslapen.html">Testkussen Programma</a>, gratis voor klanten.' },
     dekbed: { naam: 'Een dekbed', woord: ['dekbed', 'dekbedden'], alle: ['dekbed', 'dekbedden'], url: 'collectie/dekbedden.html',
@@ -125,13 +139,13 @@
       { w: 'natuur', t: 'Natuurlijke vulling', sub: 'Zoals kapok of wol', f: function (p) { return mat(p, ['Kapok', 'Wol']); } },
       { w: 'geen', t: 'Maakt niet uit', geen: true }] },
     warmte: { legend: 'Heb je het snel warm of snel koud?', soort: 'voorkeur', opties: [
-      { w: 'warm', t: 'Snel warm', sub: 'Warmteklasse 4 (zomer)', f: function (p) { return warm(p, ['4']) || /zomer/i.test(p.title); },
+      { w: 'warm', t: 'Snel warm', sub: 'Warmteklasse 4 (zomer)', score: warmte([4]),
         advies: 'Warmteklasse 4 (zomer) heeft de minste warmte-isolatie, een hoge ventilatie en een uitstekende vochtregulatie.' },
-      { w: 'midden', t: 'Gemiddeld', sub: 'Warmteklasse 3 (lente en herfst)', f: function (p) { return warm(p, ['3']); },
+      { w: 'midden', t: 'Gemiddeld', sub: 'Warmteklasse 3 (lente en herfst)', score: warmte([3]),
         advies: 'Warmteklasse 3 is een mooie middenmoot die in de verschillende seizoenen goed van pas komt.' },
-      { w: 'koud', t: 'Snel koud', sub: 'Warmteklasse 2 of 1 (winter)', f: function (p) { return warm(p, ['1', '2']); },
+      { w: 'koud', t: 'Snel koud', sub: 'Warmteklasse 2 of 1 (winter)', score: warmte([1, 2]),
         advies: 'Warmteklasse 1 (winter plus) is voor de echte koukleum: hier ligt de warmte-isolatie het hoogst.' },
-      { w: 'seizoen', t: 'Eén dekbed voor alle seizoenen', sub: '4-seizoenendekbed uit twee losse delen', f: function (p) { return warm(p, ['duo']) || /4-seizoenen/i.test(p.title); },
+      { w: 'seizoen', t: 'Eén dekbed voor alle seizoenen', sub: '4-seizoenendekbed uit twee losse delen', f: function (p) { return fac(p, 'warmth').indexOf('duo') > -1 || /4-seizoenen/i.test(p.title); },
         advies: '4-seizoenendekbedden combineren klassen, waardoor ze extra warm zijn in de winter en koel in de zomer.' },
       { w: 'geen', t: 'Weet ik nog niet', geen: true }] },
     dvulling: { legend: 'Welke vulling?', soort: 'voorkeur', opties: [
@@ -186,6 +200,26 @@
     var m = st.a.maat || st.a.dmaat;
     return m && m !== 'geen' ? m : null;
   }
+  /* hoeslaken met meer hoekhoogtes of een split (vormen in data.js): alleen de maten en prijzen die bij het antwoord passen,
+     want niet elke maat bestaat in elke hoek */
+  function metHoek(p) {
+    var o = st.a.hoek && optieVan('hoek', st.a.hoek);
+    if (!p.vormen || !(o || st.a.split)) return p;
+    var q = Object.create(p);
+    q.vormen = p.vormen.filter(function (v) { return (!o || v.h == null || o.f({ facets: { corner: [v.h] } })) && (!st.a.split || v.s); });
+    q.sizePrices = {}; q.sizeMax = {}; q.sizeWas = {}; q.priceMin = Infinity; q.priceMax = 0;
+    q.vormen.forEach(function (v) {
+      Object.keys(v.m).forEach(function (m) {
+        var x = v.m[m], was = x[2] > x[0] ? x[2] : null;
+        if (!(q.sizePrices[m] <= x[0])) { q.sizePrices[m] = x[0]; q.sizeWas[m] = was; }
+        q.sizeMax[m] = Math.max(q.sizeMax[m] || 0, x[1]);
+        if (x[0] < q.priceMin) { q.priceMin = x[0]; q.compareAt = was; }
+        q.priceMax = Math.max(q.priceMax, x[1]);
+      });
+    });
+    q.sizes = Object.keys(q.sizePrices);
+    return q;
+  }
   /* pool na de harde filters van de vragen vóór vraag `tot` (of alle) */
   function pool(tot, zonder) {
     var l = basisPool();
@@ -196,12 +230,14 @@
       if (zonder && zonder.indexOf(vr[i]) > -1) continue;
       var f = filterVan(vr[i]);
       if (f) l = l.filter(f);
+      if (vr[i] === 'hoek') l = l.map(metHoek).filter(function (p) { return !p.vormen || p.sizes.length; });
     }
     return l;
   }
-  function voorkeurScore(p) {
-    var s = 0, alle = true, iets = false;
-    PADEN[st.pad].vragen.forEach(function (q) {
+  /* punten voor de voorkeuren van de vragen vóór vraag `tot` (of alle) */
+  function voorkeurScore(p, tot) {
+    var s = 0, alle = true, iets = false, vr = PADEN[st.pad].vragen;
+    (tot ? vr.slice(0, vr.indexOf(tot)) : vr).forEach(function (q) {
       var v = VRAGEN[q], w = st.a[q];
       if (v.soort !== 'voorkeur' || !w || w === 'geen') return;
       var o = optieVan(q, w);
@@ -237,7 +273,7 @@
       var hi = i + 1 < punten.length ? punten[i + 1] : null;
       var n = x.filter(function (v) { return v >= lo && (hi == null || v < hi); }).length;
       var t = i === 0 ? 'Tot ' + TS.prijs(hi) : (hi == null ? TS.prijs(lo) + ' of meer' : TS.prijs(lo) + ' tot ' + TS.prijs(hi));
-      return { w: lo + '-' + (hi == null ? '' : hi), t: t, n: n };
+      return { w: lo + '-' + (hi == null ? '' : hi), t: t, n: n, f: function (p) { var v = prijsVoor(p, mt); return v >= lo && (hi == null || v < hi); } };
     }).filter(function (s) { return s.n > 0; });
     return uit.length > 1 ? uit : [];
   }
@@ -254,16 +290,21 @@
           if (d < best) { best = d; hex = c.hex; }
         });
       });
-      uit.push({ w: tn[0], t: tn[1], n: n, hex: hex || RICHT[tn[0]] });
+      uit.push({ w: tn[0], t: tn[1], n: n, hex: hex || RICHT[tn[0]], f: function (p) { return (p.tints || []).indexOf(tn[0]) > -1; } });
     });
     return uit;
   }
 
-  /* de opties van een vraag met hun aantallen (0 valt weg) */
+  /* de opties van een vraag (wat niet bestaat, valt weg). Het aantal erbij telt ook de voorkeuren mee die je al gaf, zodat
+     "14 kussens" klopt met je testlijst; een antwoord met 0 blijft te kiezen, dan krijg je wat het dichtst in de buurt komt. */
   function opties(q) {
     var v = VRAGEN[q], l = pool(q), w = PADEN[st.pad].woord, o = [];
+    var past = l.filter(function (p) { return voorkeurScore(p, q).precies; });
     if (v.maten) {
-      o = matenVan(l).map(function (m) { return { w: m.w, t: m.w, n: m.n }; });
+      var eerst = matenVan(past), er = eerst.map(function (m) { return m.w; });
+      o = eerst.concat(matenVan(l).filter(function (m) { return er.indexOf(m.w) === -1; })).map(function (m) {
+        return { w: m.w, t: m.w, n: m.n, f: function (p) { return (p.sizes || []).indexOf(m.w) > -1; } };
+      });
       if (o.length) o.push({ w: 'geen', t: 'Weet ik nog niet', geen: true });
     } else if (v.budget) {
       o = schijven(l);
@@ -274,12 +315,12 @@
     } else {
       o = v.opties.map(function (x) {
         if (x.geen) return x;
-        var k = l.filter(x.score ? function (p) { return x.score(p) > 0; } : x.f).length;
-        return { w: x.w, t: x.t, sub: x.sub, n: k, advies: x.advies };
+        var f = x.score ? function (p) { return x.score(p) > 0; } : x.f;
+        return { w: x.w, t: x.t, sub: x.sub, n: l.filter(f).length, f: f, advies: x.advies };
       }).filter(function (x) { return x.geen || x.n > 0; });
       if (o.filter(function (x) { return !x.geen; }).length === 0) o = [];
     }
-    o.forEach(function (x) { if (!x.geen && x.n != null) x.tel = n_(x.n, w); });
+    o.forEach(function (x) { if (!x.geen) x.tel = n_(past.filter(x.f).length, w); });
     return o;
   }
   function stappen() {
@@ -297,6 +338,7 @@
     var l = pool();
     if (!l.length && (st.a.budget && st.a.budget !== 'geen')) { l = pool(null, ['budget']); ruim = 'budget'; }
     if (!l.length && gekozenMaat()) { l = pool(null, ['budget', 'maat', 'dmaat']); ruim = 'maat'; }
+    if (!l.length && st.a.split) { st.a.split = false; l = pool(); st.a.split = true; ruim = 'split'; }
     var mt = gekozenMaat(), mid = null;
     if (st.a.budget && st.a.budget !== 'geen' && !ruim) {
       var d = String(st.a.budget).split('-'), lo = parseFloat(d[0]), hi = d[1] ? parseFloat(d[1]) : lo * 1.6;
@@ -306,6 +348,9 @@
       mid = px[Math.floor(px.length / 2)];
     }
     var rij = l.map(function (p) { var v = voorkeurScore(p); return { p: p, s: v.s, precies: v.precies, iets: v.iets }; });
+    /* het omgekeerde van wat je vroeg raden we niet aan, tenzij er niets anders is */
+    var goed = rij.filter(function (r) { return r.s >= 0; });
+    if (goed.length) rij = goed;
     rij.sort(function (a, b) {
       return b.s - a.s ||
         (mid != null ? Math.abs(prijsVoor(a.p, mt) - mid) - Math.abs(prijsVoor(b.p, mt) - mid) : 0) ||
@@ -347,6 +392,7 @@
       if (st.a.hoek === 'topper') ok = hk.filter(function (c) { return c <= 10; });
       if (st.a.hoek === 'matras') ok = hk.filter(function (c) { return c >= 25 && c <= 35; });
       if (st.a.hoek === 'hoog') ok = hk.filter(function (c) { return c >= 40; });
+      if (mt && p.vormen) ok = ok.filter(function (c) { return p.vormen.some(function (v) { return (v.h == null || v.h === c) && v.m[mt]; }); });
       if (ok.length) d.push('Hoekhoogte ' + lijstZin(ok.map(String)) + ' cm');
       if (st.a.split && p.facets && p.facets.split) d.push('Met split');
       if (p.colorCount > 1) d.push(p.colorCount + ' kleuren');
@@ -357,11 +403,9 @@
     return d.join(' · ');
   }
   function prijsTekst(p) {
-    var mt = gekozenMaat();
-    if (mt && p.sizePrices && p.sizePrices[mt] != null) {
-      return '<span class="prijs__nu">' + (p.priceMin === p.priceMax ? '' : 'Vanaf ') + TS.prijs(p.sizePrices[mt]) + '</span>';
-    }
-    return TS.prijsHtml(p);
+    /* de prijs van de gekozen maat, zoals op de productpagina en in de afdelingen (prijsVan() in collectie.js) */
+    var mt = gekozenMaat(), laag = mt && p.sizes ? p.sizePrices[mt] : null;
+    return TS.prijsHtml(laag == null ? p : { priceMin: laag, priceMax: p.sizeMax[mt] || laag, compareAt: p.sizeWas[mt] });
   }
 
   /* ---------------------------------------------------------------- tekenen */
@@ -414,7 +458,7 @@
         voor = '<div class="wreken"><p class="wreken__kop">Reken je maat uit</p>' +
           '<div class="veld"><label for="w-bed">Hoe breed is je bed?</label><select id="w-bed" data-w-bed><option value="">Kies</option>' + bed + '</select></div>' +
           '<div class="veld"><label for="w-lengte">Hoe groot ben je?</label><select id="w-lengte" data-w-lengte><option value="">Kies</option>' + lg.join('') + '</select></div>' +
-          '<p class="wreken__uit" aria-live="polite" data-w-reken></p></div>';
+          '<p class="wreken__uit" aria-live="polite" data-w-reken>' + rekenMaat().uitleg + '</p></div>';
       }
     }
     if (v.split) {
@@ -446,10 +490,10 @@
       vorigeTop = '';
       return;
     }
-    var basis = basisPool().length, r = resultaat(), n = r.iets ? r.preciesN : r.pool.length, w = PADEN[st.pad].woord;
+    var basis = basisPool().length, r = resultaat(), n = r.ruim ? 0 : r.iets ? r.preciesN : r.pool.length, w = PADEN[st.pad].woord;
     var tekst = r.iets ? 'van ' + n_(basis, w) + ' passen precies bij je keuzes' : 'van ' + n_(basis, w) + ' passen bij je keuzes';
     if (!r.iets && n === basis) tekst = n === 1 ? w[0] + ' om uit te kiezen' : w[1] + ' om uit te kiezen';
-    var top = r.lijst.slice(0, 3).map(function (x) { return x.p; });
+    var top = r.ruim ? [] : r.lijst.slice(0, 3).map(function (x) { return x.p; });
     var sleutel = top.map(function (p) { return p.handle; }).join(',');
     var getal = $('[data-w-getal]', zij);
     if (!getal || !zij.querySelector('[data-w-teltekst]')) {
@@ -461,7 +505,7 @@
     if (meld) TS.meld('Nog ' + n + ' ' + tekst);
   }
   function voorbeeld() {
-    return ['vispring-boxspringset-renaissance', 'dauny-kussen-soft', 'bella-donna-standaard-hoeslaken-hoek-30-cm'].map(TS.product).filter(Boolean);
+    return ['vispring-boxspringset-renaissance', 'dauny-kussen-soft', 'bella-donna-standaard-hoeslaken-hoek-30-cm'].map(TS.product).filter(function (p) { return p && p.status === 'beschikbaar'; });
   }
   function platen(lijst, nieuw) {
     if (!lijst.length) return '<p class="wijzer__zijnoot">Geen exacte match. Je testlijst toont wat het dichtst in de buurt komt.</p>';
@@ -518,6 +562,7 @@
     if (st.a.split) keuzes.push('Met split');
     var ruim = '';
     if (r.ruim === 'budget') ruim = 'Binnen dat budget vonden we niets' + (gekozenMaat() ? ' in ' + gekozenMaat() : '') + '. Dit zijn de modellen die het dichtst in de buurt komen.';
+    else if (r.ruim === 'split') ruim = 'Met een split vonden we niets dat past. Dit zijn de modellen die het dichtst in de buurt komen.';
     else if (r.ruim === 'maat') ruim = 'In ' + (st.a.maat || st.a.dmaat) + ' vonden we niets dat past. Dit zijn de modellen die het dichtst in de buurt komen.';
     else if (r.iets && r.preciesN === 0) ruim = 'Geen enkel model past precies bij al je voorkeuren. Dit zijn de modellen die het dichtst in de buurt komen.';
     else if (r.iets && r.preciesN < r.lijst.length) ruim = (r.preciesN === 1 ? 'Het eerste ' + w[0] + ' past' : 'De eerste ' + r.preciesN + ' ' + w[1] + ' passen') + ' precies bij al je voorkeuren. De andere komen het dichtst in de buurt.';
@@ -579,30 +624,36 @@
     tekenZij(true);
     fotoPad();
   }
-  /* een eerder antwoord veranderd: de latere harde filters kunnen niet meer kloppen */
+  /* een eerder antwoord veranderd: de latere harde filters kunnen niet meer kloppen. Een voorkeur blijft staan, tenzij je ze
+     nu niet meer kunt kiezen (de vraag valt weg, of dat antwoord). */
   function wisNa(q) {
     var vr = PADEN[st.pad].vragen, i = vr.indexOf(q);
-    vr.slice(i + 1).forEach(function (x) { if (VRAGEN[x].soort === 'filter') delete st.a[x]; });
+    vr.slice(i + 1).forEach(function (x) {
+      var v = VRAGEN[x];
+      if (v.soort === 'filter' || (v.skip && v.skip(st)) || !opties(x).some(function (o) { return o.w === st.a[x]; })) delete st.a[x];
+    });
     if (q !== 'hoek' && vr.indexOf('hoek') > i) delete st.a.split;
   }
-  function reken() {
-    var b = parseInt(($('[data-w-bed]', vak) || {}).value, 10), l = parseInt(($('[data-w-lengte]', vak) || {}).value, 10);
-    st.a._bed = b || null; st.a._lengte = l || null;
-    var uit = $('[data-w-reken]', vak);
-    if (!b || !l) { if (uit) uit.textContent = ''; bewaar(); return; }
+  /* de dekbedmaat volgens de richtlijn, uit de bedbreedte en de lengte die de klant koos, met de uitleg erbij */
+  function rekenMaat() {
+    var b = st.a._bed, l = st.a._lengte;
+    if (!b || !l) return { uitleg: '' };
     var nb = b + 60, nl = l + 30;
     var kand = matenVan(pool('dmaat')).map(function (m) { var d = m.w.split('/'); return { w: m.w, b: +d[0], l: +d[1] }; })
       .filter(function (m) { return m.b >= nb && m.l >= nl; })
       .sort(function (x, y) { return x.b * x.l - y.b * y.l; });
-    if (!kand.length) {
-      uit.textContent = 'Volgens onze richtlijn heb je minstens ' + nb + ' cm breed en ' + nl + ' cm lang nodig. Zo groot vinden we het niet in deze selectie: vraag ernaar in de winkel.';
-      bewaar(); return;
-    }
-    var m = kand[0];
-    uit.textContent = 'Volgens onze richtlijn (30 cm aan weerszijden en 30 cm langer dan jij): minstens ' + nb + ' op ' + nl + ' cm. Dat wordt ' + m.w + '.';
+    if (!kand.length) return { uitleg: 'Volgens onze richtlijn heb je minstens ' + nb + ' cm breed en ' + nl + ' cm lang nodig. Zo groot vinden we het niet in deze selectie: vraag ernaar in de winkel.' };
+    return { maat: kand[0].w, uitleg: 'Volgens onze richtlijn (30 cm aan weerszijden en 30 cm langer dan jij): minstens ' + nb + ' op ' + nl + ' cm. Dat wordt ' + kand[0].w + '.' };
+  }
+  function reken() {
+    st.a._bed = parseInt($('[data-w-bed]', vak).value, 10) || null;
+    st.a._lengte = parseInt($('[data-w-lengte]', vak).value, 10) || null;
+    var m = rekenMaat();
+    $('[data-w-reken]', vak).textContent = m.uitleg;
+    if (!m.maat) { bewaar(); return; }
     $$('[data-w-extra]', vak).forEach(function (li) { li.hidden = false; });
     var meer = $('[data-w-meer]', vak); if (meer) meer.remove();
-    var r = $$('input[name="w-dmaat"]', vak).filter(function (x) { return x.value === m.w; })[0];
+    var r = $$('input[name="w-dmaat"]', vak).filter(function (x) { return x.value === m.maat; })[0];
     if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
   }
   function volgende() {
@@ -639,7 +690,7 @@
       var h = $$('[data-bewaar]', res).map(function (x) { return x.getAttribute('data-bewaar'); });
       var l = TS.bewaard.list();
       h.forEach(function (x) { if (l.indexOf(x) === -1) l.push(x); });
-      TS.bewaard.set(l);
+      if (!TS.bewaard.set(l)) return;
       b.innerHTML = TS.icoon('check') + 'Alles bewaard';
       TS.meld('De hele testlijst is bewaard. Je vindt hem terug onder Bewaard.');
       return;
@@ -671,16 +722,30 @@
   }
 
   /* ---------------------------------------------------------------- start */
+  function leesAlle() { ALLE = window.CATALOG.products.filter(function (p) { return p.status === 'beschikbaar'; }); }
+  /* live uit Shopify (shopify-live.js): uitverkochte en verdwenen producten eruit, nieuwe prijzen. Ben je net een vraag
+     aan het beantwoorden, dan blijft die staan en volgt enkel het voorbeeld ernaast. */
+  TS.on('catalogus', function () {
+    if (!vak) return;
+    leesAlle();
+    vorigeTop = '';
+    if (st.pad && st.i > stappen().length - 1) st.i = stappen().length - 1;
+    if (!res.hidden) TS.metFocus(res, function () { tekenResultaat(false); });
+    else if (vak.contains(doc.activeElement)) tekenZij();
+    else tekenVraag(false, false);
+  });
   function start() {
     if (!window.CATALOG || vak) return;
-    ALLE = window.CATALOG.products.filter(function (p) { return p.status === 'beschikbaar'; });
+    leesAlle();
     bouwVakken();
-    var url = null;
-    try { url = new URLSearchParams(location.search).get('pad'); } catch (e) { url = null; }
+    var q = new URLSearchParams(location.search), url = q.get('pad');
     var oud = TS.store.get('2s.wijzer', null);
     if (opPagina && url && PADEN[url]) {
       st = { pad: url, a: {}, i: 1, klaar: false };
       bewaar();
+      /* pad uit het adres: anders begint de slaapwijzer na F5 opnieuw en is de testlijst weg */
+      q.delete('pad');
+      try { history.replaceState(null, '', location.pathname + (String(q) ? '?' + q : '') + location.hash); } catch (e) { /* file:// in sommige browsers */ }
     } else if (oud && oud.pad && PADEN[oud.pad]) {
       st = { pad: oud.pad, a: oud.a || {}, i: Math.max(0, parseInt(oud.i, 10) || 0), klaar: !!oud.klaar };
     }

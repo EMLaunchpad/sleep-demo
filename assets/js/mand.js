@@ -9,39 +9,45 @@
   var $ = TS.$, $$ = TS.$$, esc = TS.esc, doc = document, body = doc.body, R = TS.root || '';
   /* koppeling met Shopify (site.js, TS.shopify): KASSA = echte kassa, dan geen voorbeeldzin; LIVE = mand nakijken */
   var SH = TS.shopify || {}, KASSA = !!SH.kassa, LIVE = !!SH.live;
-  var meldingen = [];   /* zinnen over wat er in de mand veranderde (uitverkocht, prijs) */
+  var meldingen = [];   /* wat er in de mand veranderde: uitverkocht, weg of een andere prijs (SH.controleerMand) */
+  var onder = false;    /* winkelmand.html: de meldingen staan bij de knop Afrekenen in plaats van bovenaan */
+  var fout = '';        /* waarom niet alles in de mand kon (TS.mand.add); weg zodra je iets wijzigt of de lade sluit */
   function meldingenHtml() {
-    if (!meldingen.length) return '';
-    return '<div class="mwijz" role="status"><ul>' + meldingen.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>';
+    /* een andere prijs telt alleen zolang het product in de mand ligt */
+    var items = TS.mand.items();
+    meldingen = meldingen.filter(function (w) { return w.soort !== 'prijs' || items.some(function (x) { return x.key === w.item.key; }); });
+    var l = meldingen.map(SH.wijzigingTekst).concat(fout || []);
+    if (!l.length) return '';
+    return '<div class="mwijz" role="status"><ul>' + l.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>';
+  }
+  /* Wie al naar de kassa ging, krijgt de vraag of hij daar bestelde. Onze site ziet dat niet, dus de mand blijft vol: zonder die
+     vraag bestelt iemand hetzelfde ongemerkt nog eens. */
+  function kassaVraag() {
+    var n = TS.mand.naKassa().map(function (x) { return x.name; });
+    if (!n.length) return '';
+    var wat = n.length > 3 ? n.length + ' producten uit je winkelmand' : n.slice(0, -1).join(', ') + (n.length > 1 ? ' en ' : '') + n[n.length - 1];
+    return '<div class="mwijz"><p>Je was al in de kassa met ' + esc(wat) +
+      '. Is die bestelling geplaatst?</p><p class="lade__links"><button type="button" class="tlink" data-act="besteld">Ja, haal dit uit mijn winkelmand</button>' +
+      '<button type="button" class="tlink" data-act="niet-besteld">Nee, nog niet</button></p></div>';
   }
   var nagekeken = false;
   function kijkNa() {
     if (!LIVE || nagekeken || !SH.controleerMand || !TS.mand.items().length) return;
     nagekeken = true;
     SH.controleerMand().then(function (r) {
+      nagekeken = r.nagekeken;   /* niet gelukt: opnieuw als de lade nog eens opengaat */
       if (!r.wijzigingen.length) return;
-      meldingen = r.wijzigingen.map(SH.wijzigingTekst);
-      if (open) tekenLade();
-      if (pagina) tekenPagina();
-      TS.meld(meldingen.join(' '));
+      meldingen = r.wijzigingen;
+      naarBoven();   /* daar staan de meldingen */
+      onder = !!pagina && pagina.getBoundingClientRect().top < 60;   /* de klant scrolde al voorbij de bovenkant */
+      hertekenen();
+      TS.meld(meldingen.map(SH.wijzigingTekst).join(' '));
     });
   }
 
   var LEV = TS.levering = {
     gratisVanaf: (window.SITE && window.SITE.freeShippingFrom) || 70,
     minKost: (window.SITE && window.SITE.shippingCost) || 7.95
-  };
-
-  /* focusval die elementen met tabindex="-1" overslaat (opties in een listbox, plaatlinks) */
-  TS.focusVal2 = function (laag, e) {
-    if (e.key !== 'Tab') return;
-    var f = $$('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]', laag)
-      .filter(function (x) { return x.getAttribute('tabindex') !== '-1' && (x.offsetParent !== null || x === doc.activeElement); });
-    if (!f.length) return;
-    var eerste = f[0], laatste = f[f.length - 1];
-    if (f.indexOf(doc.activeElement) === -1) { e.preventDefault(); (e.shiftKey ? laatste : eerste).focus(); return; }
-    if (e.shiftKey && doc.activeElement === eerste) { e.preventDefault(); laatste.focus(); }
-    else if (!e.shiftKey && doc.activeElement === laatste) { e.preventDefault(); eerste.focus(); }
   };
 
   var IC = {
@@ -80,7 +86,7 @@
       variant: sv.title && !/^(default|standaard)/i.test(sv.title) ? sv.title : '', price: sv.price, qty: 1,
       thumb: c.thumb || null, mini: c.mini || null, bg: c.bg || null, isBed: bed,
       url: p.shopifyHandle ? 'product/index.html?p=' + encodeURIComponent(p.shopifyHandle) : 'product/' + p.handle + '.html',
-      bron: p.shopifyHandle || null };
+      bron: p.shopifyHandle || null, uniek: !!p.showroom };
   };
 
   /* ---------------------------------------------------------------- opmaak */
@@ -96,11 +102,11 @@
         '<p class="mregel__naam"><a href="' + url + '">' + naam + '</a></p>' +
         (x.variant ? '<p class="mregel__variant">' + esc(x.variant) + '</p>' : '') +
         '<div class="mregel__acties">' +
-          '<div class="stapper stapper--klein">' +
+          (x.uniek ? '' : '<div class="stapper stapper--klein">' +
             '<button type="button" data-act="min" data-key="' + k + '" aria-label="Eén minder van ' + naam + '"' + ((x.qty || 1) <= 1 ? ' disabled' : '') + '>' + TS.icoon('min') + '</button>' +
             '<input type="number" inputmode="numeric" min="1" max="99" value="' + (x.qty || 1) + '" data-act="qty" data-key="' + k + '" aria-label="Aantal van ' + naam + '">' +
             '<button type="button" data-act="plus" data-key="' + k + '" aria-label="Eén meer van ' + naam + '"' + ((x.qty || 1) >= 99 ? ' disabled' : '') + '>' + TS.icoon('plus') + '</button>' +
-          '</div>' +
+          '</div>') +
           '<button type="button" class="tlink mregel__weg" data-act="weg" data-key="' + k + '">Verwijder<span class="vh"> ' + naam + '</span></button>' +
         '</div>' +
       '</div>' +
@@ -112,7 +118,12 @@
   function leveringHtml() {
     var sub = TS.mand.subtotal();
     if (TS.mand.heeftBed()) {
-      return '<div class="mlev"><p>Elke levering verzorgen we zelf. Vanaf 30 kg treffen we een aparte regeling voor de levering.</p></div>';
+      /* sommige sets worden gratis geleverd (staat in hun beschrijving) */
+      var bedden = TS.mand.items().filter(function (x) { return x.isBed; });
+      var gratis = bedden.filter(function (x) { return x.gratisLev; }).map(function (x) { return esc(x.name); });
+      return '<div class="mlev"><p>Elke levering verzorgen we zelf. ' + (!gratis.length ? 'Vanaf 30 kg treffen we een aparte regeling voor de levering.' :
+        gratis.length === bedden.length ? 'Je levering in België is gratis.' :
+        'In België is de levering gratis voor ' + gratis.join(' en ') + '. Voor de rest treffen we vanaf 30 kg een aparte regeling.') + '</p></div>';
     }
     var pct = Math.max(0, Math.min(100, sub / LEV.gratisVanaf * 100));
     var tekst = sub >= LEV.gratisVanaf ? 'Je levering in België is gratis.' :
@@ -120,6 +131,15 @@
     return '<div class="mlev"><p>' + tekst + '</p><div class="mlev__balk" aria-hidden="true"><span style="width:' + pct.toFixed(1) + '%"></span></div></div>';
   }
   TS.leveringHtml = leveringHtml;
+
+  /* notities bij een bed (hardheid, poten ...): de beschrijving van de Belgica-boxsprings vraagt ernaar. Gaat mee naar de kassa. */
+  function notitieHtml() {
+    var tekst = TS.mand.notitie();
+    if (!tekst && !TS.mand.heeftBed()) return '';
+    return '<div class="veld mnotitie"><label for="mnotitie">Notities bij je bestelling <span class="optioneel">(optioneel)</span></label>' +
+      '<p class="veld__hulp" id="mnotitie-hulp">Bijvoorbeeld de hardheid, veerspanning, breedte of poten van je bed.</p>' +
+      '<textarea id="mnotitie" rows="3" maxlength="500" aria-describedby="mnotitie-hulp" data-act="notitie" data-key="notitie">' + esc(tekst) + '</textarea></div>';
+  }
 
   function somHtml() {
     return '<p class="msom"><span class="msom__label">Subtotaal</span><span class="msom__bedrag">' + TS.prijs(TS.mand.subtotal()) + '</span></p>';
@@ -135,23 +155,27 @@
     }).join('');
   }
 
-  /* focus bewaren bij opnieuw tekenen (stapper, verwijderen) */
+  /* focus bewaren bij opnieuw tekenen (stapper, verwijderen). Het aantal waarin je typt, blijft zelf staan, met de cursor waar
+     hij stond. blur() vooraf bewaart wat je al typte: niet elke browser doet dat als een veld verdwijnt. */
   function metFocus(vak, teken) {
-    var a = doc.activeElement, act = null, key = null, pos = -1;
+    var a = doc.activeElement, act = null, key = null, pos = -1, plek = 0;
     if (a && vak.contains(a)) {
-      act = a.getAttribute('data-act'); key = a.getAttribute('data-key');
+      act = a.getAttribute('data-act'); key = a.getAttribute('data-key'); plek = a.selectionStart;
       var alle = $$('[data-act="weg"]', vak); pos = alle.indexOf($('[data-act="weg"][data-key="' + (window.CSS && CSS.escape ? CSS.escape(key || '') : key) + '"]', vak));
     }
+    if (!key) { TS.metFocus(vak, teken); return; }
+    if (act === 'qty') a.blur();
     teken();
-    if (!act) return;
-    var doel = null;
-    if (key) doel = $$('[data-key]', vak).filter(function (el) { return el.getAttribute('data-key') === key && el.getAttribute('data-act') === act && !el.disabled; })[0];
-    if (!doel && key) doel = $$('[data-key]', vak).filter(function (el) { return el.getAttribute('data-key') === key && el.getAttribute('data-act') === 'qty'; })[0];
+    var n = null, doel = $$('[data-key]', vak).filter(function (el) { return el.getAttribute('data-key') === key && el.getAttribute('data-act') === act && !el.disabled; })[0];
+    if (!doel) doel = $$('[data-key]', vak).filter(function (el) { return el.getAttribute('data-key') === key && el.getAttribute('data-act') === 'qty'; })[0];
     if (!doel) {   /* regel weg: focus naar de volgende regel of de kop */
       var weg = $$('[data-act="weg"]', vak);
       doel = weg[Math.min(Math.max(pos, 0), weg.length - 1)] || null;
     }
+    if (act === 'qty' && doel && doel.tagName === 'INPUT') { n = doel.value; doel.parentNode.replaceChild(a, doel); doel = a; }
     if (doel) doel.focus(); else if (vak._kop) vak._kop.focus();
+    if (n && a.value !== n) { a.value = n; a.select(); }   /* leeg of meer dan 99: het aantal dat telt, klaar om te overtypen */
+    if (doel && doel.id === 'mnotitie') doel.setSelectionRange(plek, plek);   /* verder typen waar je was */
   }
 
   /* gedeelde bediening voor lade en mandpagina */
@@ -159,32 +183,45 @@
     vak.addEventListener('click', function (e) {
       var b = e.target.closest('[data-act]');
       if (!b || b.tagName === 'INPUT') return;
+      if (/besteld$/.test(b.getAttribute('data-act'))) {   /* antwoord op kassaVraag() */
+        TS.eenKlik();
+        vak._kop.focus({ preventScroll: true });
+        if (b.getAttribute('data-act') === 'besteld') { TS.mand.besteld(); TS.meld('Uit je winkelmand gehaald.'); } else { TS.mand.zetKassa([]); hertekenen(); }
+        return;
+      }
       var key = b.getAttribute('data-key');
       var x = TS.mand.items().filter(function (i) { return i.key === key; })[0];
       if (!x) return;
+      fout = '';
       var act = b.getAttribute('data-act');
       if (act === 'min') TS.mand.setQty(key, (x.qty || 1) - 1);
       if (act === 'plus') TS.mand.setQty(key, (x.qty || 1) + 1);
-      if (act === 'weg') { TS.mand.remove(key); TS.meld(x.name + ' is uit je winkelmand verwijderd.'); return; }
+      if (act === 'weg') { TS.eenKlik(); TS.mand.remove(key); TS.meld(x.name + ' is uit je winkelmand verwijderd.'); return; }
       TS.meld('Aantal: ' + Math.max(1, Math.min(99, (x.qty || 1) + (act === 'plus' ? 1 : -1))));
     });
     vak.addEventListener('change', function (e) {
       var inp = e.target.closest('input[data-act="qty"]');
+      if (inp) { fout = ''; TS.mand.setQty(inp.getAttribute('data-key'), parseInt(inp.value, 10) || 1); }
+    });
+    /* min en plus volgen wat je typt, zodat ook daar de eerste klik werkt */
+    vak.addEventListener('input', function (e) {
+      if (e.target.id === 'mnotitie') { TS.mand.zetNotitie(e.target.value); return; }
+      var inp = e.target.closest('input[data-act="qty"]');
       if (!inp) return;
-      var n = parseInt(inp.value, 10);
-      if (!n || n < 1) n = 1;
-      var key = inp.getAttribute('data-key');
-      /* pas tekenen nadat de focus verhuisd is (Tab), en de focus daarna terugzetten op hetzelfde element
-         in de nieuwe lijst; anders valt de focus uit de lade naar <body> */
-      setTimeout(function () {
-        var a = document.activeElement, ak = a && a.getAttribute && a.getAttribute('data-key'), aa = a && a.getAttribute && a.getAttribute('data-act');
-        var binnen = a && vak.contains(a);
-        TS.mand.setQty(key, Math.min(99, n));
-        if (binnen && ak && aa && !document.body.contains(a)) {
-          var nieuw = vak.querySelector('[data-key="' + ak + '"][data-act="' + aa + '"]');
-          if (nieuw) nieuw.focus();
-        }
-      }, 0);
+      var n = parseInt(inp.value, 10) || 1;
+      $('[data-act="min"]', inp.parentNode).disabled = n <= 1;
+      $('[data-act="plus"]', inp.parentNode).disabled = n >= 99;
+    });
+  }
+
+  /* Opnieuw tekenen na een wijziging. Pas na de lopende gebeurtenis (dan staat de focus al op zijn nieuwe plek), en nooit
+     terwijl de muisknop ingedrukt is (een aantal typen en meteen op Afrekenen klikken): zie TS.naKlik. */
+  var klok = null;
+  function hertekenen() {
+    clearTimeout(klok);
+    klok = setTimeout(TS.naKlik, 0, function () {
+      if (open) metFocus(lade, tekenLade);
+      if (pagina) metFocus(pagina, tekenPagina);
     });
   }
 
@@ -196,7 +233,7 @@
     scrim.className = 'lade-scrim'; scrim.hidden = true;
     lade = doc.createElement('div');
     lade.className = 'lade'; lade.hidden = true; lade.id = 'lade';
-    lade.setAttribute('role', 'dialog'); lade.setAttribute('aria-modal', 'true'); lade.setAttribute('aria-labelledby', 'lade-kop');
+    lade.tabIndex = -1; lade.setAttribute('role', 'dialog');lade.setAttribute('aria-modal', 'true'); lade.setAttribute('aria-labelledby', 'lade-kop');
     lade.innerHTML = '<div class="lade__kop"><h2 class="lade__titel" id="lade-kop" tabindex="-1">Winkelmand <span data-lade-n></span></h2>' +
       '<button type="button" class="lade__sluit" data-lade-sluit aria-label="Winkelmand sluiten">' + TS.icoon('sluiten') + '</button></div>' +
       '<div class="lade__body" data-lade-body></div><div class="lade__voet" data-lade-voet></div>';
@@ -207,10 +244,13 @@
     lade.addEventListener('click', function (e) { if (e.target.closest('[data-lade-sluit]')) { e.preventDefault(); sluitLade(); } });
     lade.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { e.preventDefault(); sluitLade(); return; }
-      TS.focusVal2(lade, e);
+      TS.focusVal(lade, e);
     });
   }
 
+  /* op een laag scherm (gsm dwars) schuift de hele lade in plaats van alleen de lijst */
+  function schuif(d) { [lade, $('[data-lade-body]', lade)].forEach(function (x) { x.scrollTop += d; }); }
+  function naarBoven() { if (lade) schuif(-1e6); }
   function tekenLade() {
     if (!lade) return;
     var items = TS.mand.items();
@@ -218,10 +258,10 @@
     $('[data-lade-n]', lade).textContent = n ? '(' + n + ')' : '';
     var lijf = $('[data-lade-body]', lade), voet = $('[data-lade-voet]', lade);
     if (!items.length) {
-      lijf.innerHTML = '<div class="mleeg"><p class="mleeg__kop">Je winkelmand is leeg.</p>' +
+      lijf.innerHTML = '<div class="mleeg">' + meldingenHtml() + '<p class="mleeg__kop">Je winkelmand is leeg.</p>' +
         '<p>Kijk rustig rond in onze afdelingen, of laat je helpen met de slaapwijzer.</p>' +
         '<ul class="mleeg__links"><li><a class="tlink" href="' + R + 'collectie/boxsprings.html">Bedden</a></li>' +
-        '<li><a class="tlink" href="' + R + 'collectie/kussens.html">Textiel</a></li>' +
+        '<li><a class="tlink" href="' + R + 'textiel.html">Textiel</a></li>' +
         '<li><a class="tlink" href="' + R + 'slaapwijzer.html">Probeer de slaapwijzer</a></li></ul>' +
         '<section class="lade__recent" data-lade-recent hidden aria-labelledby="lade-recent-kop"><h3 class="lade__subkop" id="lade-recent-kop">Recent bekeken</h3><ul class="minirijen" data-lade-recent-lijst></ul></section></div>';
       voet.hidden = true;
@@ -234,16 +274,21 @@
       }
       return;
     }
-    lijf.innerHTML = meldingenHtml() + TS.mandRegels(items) + '<div style="margin-top:24px">' + leveringHtml() + '</div>';
+    lijf.innerHTML = kassaVraag() + meldingenHtml() + TS.mandRegels(items) + '<div style="margin-top:24px">' + leveringHtml() + '</div>' + notitieHtml();
     voet.hidden = false;
     voet.innerHTML = somHtml() +
       '<p class="lade__btw">Prijzen incl. btw. Levering of gratis afhalen in Heers kies je bij het afrekenen.</p>' +
       '<a class="knop knop--vol" href="' + R + 'afrekenen.html">Afrekenen</a>' +
       '<div class="lade__links"><a class="tlink" href="' + R + 'winkelmand.html">Bekijk je winkelmand</a><button type="button" class="tlink" data-lade-sluit>Verder winkelen</button></div>' +
-      (KASSA ? '' : '<p class="lade__voorbeeld">Voorbeeldshop: er wordt niets besteld of betaald.</p>');
-    if (nieuwKey && !TS.reduce) {
+      (KASSA ? '' : '<p class="lade__voorbeeld">Online bestellen staat nog uit: er wordt niets besteld of betaald.</p>');
+    if (nieuwKey) {   /* het nieuwe product in beeld */
       var r = $$('.mregel', lijf).filter(function (li) { return li.getAttribute('data-key') === nieuwKey; })[0];
-      if (r) { r.classList.add('is-nieuw'); r.scrollIntoView({ block: 'nearest' }); }
+      if (r) {
+        if (!TS.reduce) r.classList.add('is-nieuw');
+        var rr = r.getBoundingClientRect(), boven = $('.lade__kop', lade).getBoundingClientRect().bottom;
+        var onder = Math.min(lijf.getBoundingClientRect().bottom, lade.getBoundingClientRect().bottom);
+        schuif(Math.max(0, Math.min(rr.bottom - onder, rr.top - boven)));
+      }
     }
     nieuwKey = null;
   }
@@ -252,11 +297,12 @@
     if (!lade) bouwLade();
     if (TS.sluitMega) TS.sluitMega();
     opener = van || doc.activeElement;
+    lade.hidden = false; scrim.hidden = false;   /* voor tekenLade(): een verborgen lade kan niet schuiven */
+    if (!open) naarBoven();
     tekenLade();
     if (open) { lade._kop.focus(); return; }
     open = true;
     kijkNa();
-    lade.hidden = false; scrim.hidden = false;
     body.classList.add('is-laag-open');
     void lade.offsetWidth;
     lade.classList.add('is-open'); scrim.classList.add('is-open');
@@ -264,12 +310,14 @@
   }
   function sluitLade() {
     if (!open) return;
-    open = false;
+    open = false; fout = '';
     lade.classList.remove('is-open'); scrim.classList.remove('is-open');
     body.classList.remove('is-laag-open');
     setTimeout(function () { if (!open) { lade.hidden = true; scrim.hidden = true; } }, TS.reduce ? 0 : 260);
     if (opener && opener.focus && doc.body.contains(opener)) opener.focus({ preventScroll: true });
   }
+  /* zoals het gsm-menu (site.js): niet meer open na de terugknop */
+  window.addEventListener('pagehide', function () { if (open) { sluitLade(); lade.hidden = scrim.hidden = true; } });
   TS.openMand = openLade;
   TS.sluitMand = sluitLade;
 
@@ -291,9 +339,9 @@
         (f ? '<figure class="mp__leegfoto"><img src="' + esc(f) + '" alt="' + esc(pagina.getAttribute('data-leeg-alt') || '') + '" width="900" height="1125" loading="lazy" decoding="async"></figure>' : '') +
         '</div>';
     } else {
-      pagina.innerHTML = '<section class="mp__regels" aria-labelledby="mp-regels-kop"><h2 id="mp-regels-kop" class="vh">Producten in je winkelmand</h2>' + meldingenHtml() + TS.mandRegels(items, true) + '</section>' +
+      pagina.innerHTML = '<section class="mp__regels" aria-labelledby="mp-regels-kop"><h2 id="mp-regels-kop" class="vh">Producten in je winkelmand</h2>' + kassaVraag() + (onder ? '' : meldingenHtml()) + TS.mandRegels(items, true) + notitieHtml() + '</section>' +
         '<aside class="mp__som" aria-labelledby="mp-som-kop"><h2 id="mp-som-kop">Overzicht</h2>' + leveringHtml() + somHtml() +
-        '<p class="lade__btw">Prijzen incl. btw. Levering of gratis afhalen in Heers kies je bij het afrekenen.</p>' +
+        '<p class="lade__btw">Prijzen incl. btw. Levering of gratis afhalen in Heers kies je bij het afrekenen.</p>' + (onder ? meldingenHtml() : '') +
         '<a class="knop knop--vol" href="' + R + 'afrekenen.html">Afrekenen</a>' +
         '<ul class="service">' + (TS.mand.heeftBed() ?
           '<li>' + icoon('levering') + '<span>Elke levering verzorgen we zelf</span></li>' +
@@ -302,7 +350,7 @@
           '<li>' + icoon('levering') + '<span>Gratis levering in België vanaf € 70</span></li>' +
           '<li>' + icoon('retour') + '<span>14 dagen retour in de originele, ongeopende verpakking</span></li>') +
         '</ul>' +
-        (KASSA ? '' : '<p class="lade__voorbeeld">Voorbeeldshop: er wordt niets besteld of betaald.</p>') + '</aside>';
+        (KASSA ? '' : '<p class="lade__voorbeeld">Online bestellen staat nog uit: er wordt niets besteld of betaald.</p>') + '</aside>';
     }
     tekenRecent(items.map(function (x) { return x.handle; }));
   }
@@ -311,7 +359,7 @@
     if (!s || !window.CATALOG) return;
     var l = TS.recent.list().filter(function (h) { return zonder.indexOf(h) === -1; }).map(TS.product).filter(Boolean);
     if (!l.length) { s.hidden = true; return; }
-    $('[data-rij-spoor]', s).innerHTML = l.map(function (p) { return '<li>' + TS.kaart(p, { sizes: '(min-width: 1024px) 21vw, 45vw' }) + '</li>'; }).join('');
+    TS.metFocus(s, function () { $('[data-rij-spoor]', s).innerHTML = l.map(function (p) { return '<li>' + TS.kaart(p, { sizes: '(min-width: 1024px) 21vw, 45vw' }) + '</li>'; }).join(''); });
     s.hidden = false;
     TS.hartjes();
   }
@@ -322,15 +370,9 @@
   }
 
   /* ---------------------------------------------------------------- koppelingen */
-  TS.on('mand', function () {
-    if (open) metFocus(lade, tekenLade);
-    if (pagina) metFocus(pagina, tekenPagina);
-  });
-  window.addEventListener('storage', function (e) {
-    if (e.key !== '2s.mand') return;
-    if (open) tekenLade();
-    if (pagina) tekenPagina();
-  });
+  TS.on('mand', hertekenen);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) hertekenen(); });   /* terug uit de kassa */
+  window.addEventListener('storage', function (e) { if (e.key === '2s.mand' || e.key === '2s.notitie') hertekenen(); });
   TS.on('open-cart', function (e) {
     e.preventDefault();
     if (pagina) {   /* al op de winkelmandpagina: naar de kop */
@@ -343,8 +385,12 @@
   TS.on('toegevoegd', function (e) {
     if (pagina || body.classList.contains('p-afrekenen')) return;
     var it = e.detail && e.detail.item;
-    nieuwKey = it ? it.key : null;
+    fout = e.detail.fout;
+    nieuwKey = it && !fout && !TS.mand.naKassa().length ? it.key : null;   /* met een melding of vraag staat de lade bovenaan */
     var van = doc.activeElement;
-    setTimeout(function () { openLade(van); }, TS.reduce ? 0 : 450);
+    setTimeout(function () {
+      TS.eenKlik();   /* een late dubbelklik treft anders de lade die net onder de muis schuift */
+      openLade(van);
+    }, TS.reduce ? 0 : 450);
   });
 })();

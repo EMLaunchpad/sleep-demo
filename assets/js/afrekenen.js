@@ -21,17 +21,15 @@
   /* ---------------------------------------------------------------- echte kassa van Shopify (28/11/2026)
      Staat KASSA_ACTIEF aan (site.js, TS.shopify), dan vragen we hier geen gegevens: de mand wordt nagekeken
      (live prijs en voorraad, als LIVE_ACTIEF aan staat) en we sturen door naar de kassalink van Shopify.
-     Gegevens, levering of afhalen en betalen gebeuren daar. Er gaat niets van de klant in de URL. */
-  if (TS.shopify && TS.shopify.kassa) { naarShopify(); return; }
+     Nakijken duurt hooguit WACHT ms: antwoordt de winkel niet, dan gaat de klant gewoon door (de kassa kijkt zelf ook na).
+     Gegevens, levering of afhalen en betalen gebeuren daar. Van de klant gaat enkel de notitie uit de winkelmand mee in de URL. */
+  var door = $('[data-kassa-door]');   /* "Je gaat naar de kassa." De voorbeeldkassa staat verborgen in de html. */
+  if (TS.shopify && TS.shopify.kassa) { naarShopify(door); return; }
+  door.hidden = true;
+  $('.kassabalk').hidden = false; tel.hidden = false;
 
-  function naarShopify() {
-    var balk = $('.kassabalk');
-    if (balk) balk.hidden = true;
-    form.hidden = true; voortgang.hidden = true; if (tel) tel.hidden = true; ovVak.hidden = true;
-    var vak = doc.createElement('section');
-    vak.className = 'kassa__shopify';
-    vak.setAttribute('aria-live', 'polite');
-    form.parentNode.insertBefore(vak, form);
+  function naarShopify(vak) {
+    var WACHT = 4000;
     function regels(items) {
       return '<ul class="ovregels">' + items.map(function (x) {
         return '<li class="ovregel">' + TS.miniPlaat(x) + '<span><span class="ovregel__naam">' + esc(x.name) + '</span>' +
@@ -44,8 +42,12 @@
       var lf = $('[data-kassa-leegfoto]'); if (lf) lf.hidden = false;
     }
     if (!TS.mand.items().length) { leeg(); return; }
-    vak.innerHTML = '<p class="lead">We kijken de prijzen en de voorraad van je winkelmand na.</p>';
-    TS.shopify.controleerMand().then(function (r) {
+    var nu = TS.shopify.kassaLink(TS.mand.items());
+    vak.addEventListener('click', function (e) { if (e.target.closest('a[href*="/cart/"]')) TS.mand.zetKassa(TS.mand.items()); });
+    vak.innerHTML = '<p class="lead">Je gaat naar de kassa.</p>' +
+      (nu ? '<p><a class="tlink" href="' + esc(nu) + '">Gebeurt er niets? Ga naar de kassa.</a></p>' : '');
+    var opTijd = new Promise(function (ok) { setTimeout(function () { ok({ nagekeken: false, wijzigingen: [] }); }, WACHT); });
+    Promise.race([TS.shopify.controleerMand(true), opTijd]).then(function (r) {
       var items = TS.mand.items();
       if (!items.length) {
         leeg();
@@ -57,7 +59,7 @@
       if (!link) { vak.innerHTML = '<p class="lead">Deze winkelmand kan niet naar de kassa. Mail ons gerust: <a href="mailto:info@2-sleep.be">info@2-sleep.be</a>.</p>'; return; }
       if (!r.wijzigingen.length) {
         /* niets veranderd: meteen door (replace: de knop Terug van de browser komt niet opnieuw hier) */
-        vak.innerHTML = '<p class="lead">Je gaat naar de kassa.</p><p><a class="tlink" href="' + esc(link) + '">Gebeurt er niets? Ga naar de kassa.</a></p>';
+        TS.mand.zetKassa(items);
         window.location.replace(link);
         return;
       }
@@ -98,7 +100,7 @@
     var w = String(v.value || '').trim();
     if (v.type === 'checkbox') return zetFout(v, v.checked ? '' : BOODSCHAP[v.id]);
     if (!w) return zetFout(v, v.required ? (BOODSCHAP[v.id] || 'Vul dit veld in.') : '');
-    if (v.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(w)) return zetFout(v, 'Vul een geldig e-mailadres in, bijvoorbeeld naam@voorbeeld.be.');
+    if (v.type === 'email' && !TS.mailOk(w)) return zetFout(v, 'Vul een geldig e-mailadres in, bijvoorbeeld naam@voorbeeld.be.');
     if (v.hasAttribute('data-postcode') && !/^[1-9]\d{3}$/.test(w)) return zetFout(v, 'Een Belgische postcode heeft vier cijfers.');
     return zetFout(v, '');
   }

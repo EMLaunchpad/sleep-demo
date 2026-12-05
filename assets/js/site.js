@@ -25,6 +25,55 @@
   };
   TS.on = function (naam, fn) { doc.addEventListener('ts:' + naam, fn); };
 
+  /* Een lijst opnieuw tekenen (live gegevens, een product minder) zonder dat wie met het toetsenbord bladert zijn plaats kwijt
+     is: de focus gaat terug naar dezelfde link of knop. Is die weg, dan naar wat er nu op die plek staat. */
+  TS.metFocus = function (vak, teken) {
+    function alle() { return $$('a, button, [tabindex]', vak); }
+    function wie(el) { return [el.classList[0], el.tabIndex, el.getAttribute('href'), JSON.stringify(el.dataset)].join(); }
+    var a = doc.activeElement, i = alle().indexOf(a), w = i > -1 && wie(a);
+    teken();
+    if (!w || vak.contains(a)) return;
+    var l = alle(), doel = l.filter(function (el) { return wie(el) === w; })[0] || l[Math.min(i, l.length - 1)];
+    if (doel) doel.focus({ preventScroll: true });
+  };
+
+  /* Dubbelklik op "In winkelmand" of "Verwijder" telt als één klik. Zo'n knop roept TS.eenKlik() aan; een tweede klik op
+     dezelfde plek binnen een halve seconde doet dan niets. Anders gaat er een tweede stuk in de mand, of verdwijnt ook
+     de regel die intussen onder de muis schoof. Voor SCHUIFT gebeurt dat vanzelf: die knoppen openen, sluiten of verwijderen
+     iets, dus de tweede tik zou treffen wat er dan ligt. Een nieuwe knop van die soort hoort daar ook in. */
+  var SCHUIFT = '[data-cookie] button, [data-cookie-instellingen], [data-gsm-open], [data-gsm-sluit], [data-gsm-naar], [data-gsm-terug], ' +
+    '[data-open-cart], [data-lade-sluit], .lade-scrim, [data-open-search], [data-zoek-sluit], .zoek-scrim, [data-zp-meer], .scrim, ' +
+    '[data-fpaneel-open], [data-fpaneel-sluit], [data-pop], [data-chip], [data-f="wis"], [data-wis-alles], [data-meer], ' +
+    '[data-zoom], [data-lichtbak], [data-lb-sluit], [data-alle-kleuren], [data-bewaar], [data-bw-weg], ' +
+    '[data-w-form] [type="submit"], [data-w-meer], [data-w-opnieuw]';
+  var klik = null, eenKlik = null;
+  TS.eenKlik = function () { eenKlik = klik && { x: klik.clientX, y: klik.clientY, el: klik.target, t: Date.now() }; };
+  window.addEventListener('click', function (e) {
+    var k = eenKlik && Date.now() - eenKlik.t < 500 ? eenKlik : null;
+    /* detail 0 = toetsenbord: geen plek, dan telt de knop */
+    if (k && (e.detail ? Math.abs(e.clientX - k.x) < 25 && Math.abs(e.clientY - k.y) < 25 : e.target === k.el)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      return;
+    }
+    klik = e;
+    if (e.detail && e.target.closest(SCHUIFT)) TS.eenKlik();
+  }, true);
+
+  /* Niets opnieuw tekenen terwijl de muisknop ingedrukt is: dan wordt de link of knop onder de muis vervangen en gaat de klik
+     verloren. TS.naKlik(fn) doet fn meteen, of zodra de muisknop los is. */
+  var muis = false, uitgesteld = [];
+  TS.naKlik = function (fn) { if (muis) uitgesteld.push(fn); else fn(); };
+  doc.addEventListener('mousedown', function (e) { muis = e.button === 0; }, true);
+  ['mouseup', 'dragend'].forEach(function (naam) {
+    doc.addEventListener(naam, function () {
+      muis = false;
+      setTimeout(function () { uitgesteld.splice(0).forEach(TS.naKlik); }, 0);   /* eerst de klik zelf */
+    }, true);
+  });
+
+  /* geen hoofdkussen: niet in de slaapwijzer en zonder Testkussen Programma (zelfde woorden als in bouw_paginas.py) */
+  TS.GEEN_HOOFDKUSSEN = /kussensloop|kussenslopen|dekbedovertrek|sierkussen|zitkussen|zit support|reiskussen|beenkussen|bedrugsteun|lendenkussen|multi kussen/i;
+
   /* prijs zoals Intl nl-BE: € 11.869 of € 69,95 */
   TS.prijs = function (x) {
     if (x == null || isNaN(x)) return '';
@@ -58,31 +107,59 @@
   TS.bewaard = {
     list: function () { var l = TS.store.get('2s.bewaard', []); return Array.isArray(l) ? l : []; },
     has: function (h) { return TS.bewaard.list().indexOf(h) > -1; },
-    set: function (l) { TS.store.set('2s.bewaard', l); TS.emit('bewaard', { list: l }); },
+    /* antwoord: false als de browser niets mag bewaren */
+    set: function (l) {
+      var ok = TS.store.set('2s.bewaard', l);
+      TS.emit('bewaard', { list: l });
+      if (!ok) window.alert('Je browser kan niets bewaren. Sta cookies toe voor deze site.');
+      return ok;
+    },
     toggle: function (h) {
       var l = TS.bewaard.list(); var i = l.indexOf(h); var aan = i === -1;
       if (aan) l.unshift(h); else l.splice(i, 1);
-      TS.bewaard.set(l);
+      if (!TS.bewaard.set(l)) return !aan;
       TS.meld(aan ? 'Bewaard' : 'Niet meer bewaard');
       return aan;
     }
   };
 
-  /* winkelmand: sleutel 2s.mand. Regel: {key, handle, variantId, name, brand, variant, price, qty, thumb, bg, isBed}
+  /* winkelmand: sleutel 2s.mand. Regel: {key, handle, variantId, name, brand, variant, price, qty, thumb, bg, isBed, gratisLev, uniek}
+     uniek = showroommodel: daarvan is er één, dus geen keuze van het aantal.
      De lade en de kassa bouwt bouwer 2 bovenop deze functies (event ts:mand na elke wijziging). */
   TS.mand = {
     items: function () { var l = TS.store.get('2s.mand', []); return Array.isArray(l) ? l : []; },
-    save: function (l) { TS.store.set('2s.mand', l); TS.emit('mand', { items: l }); },
+    /* antwoord: false als de browser niets mag bewaren */
+    save: function (l) { var ok = TS.store.set('2s.mand', l); if (!l.length) { TS.mand.zetNotitie(''); TS.mand.zetKassa([]); } TS.emit('mand', { items: l }); return ok; },
+    /* notitie bij de bestelling (sleutel 2s.notitie), gaat mee in de kassalink */
+    notitie: function () { return String(TS.store.get('2s.notitie', '') || ''); },
+    zetNotitie: function (tekst) { TS.store.set('2s.notitie', tekst); },
+    /* waarmee de klant naar de kassa van Shopify ging (sleutel 2s.kassa: {key: aantal, notitie}). Of hij daar ook bestelde, weet onze site
+       niet: de winkelmand vraagt het als hij terugkomt (mand.js). naKassa() = wat daarvan nu nog in de mand ligt. */
+    zetKassa: function (items) { var k = { notitie: TS.mand.notitie() }; items.forEach(function (x) { k[x.key] = x.qty || 1; }); TS.store.set('2s.kassa', k); },
+    naKassa: function () { var k = TS.store.get('2s.kassa', {}); return TS.mand.items().filter(function (x) { return k[x.key]; }); },
+    /* besteld: uit de mand, behalve wat er sindsdien bij kwam. Ook een notitie die hij sindsdien wijzigde, blijft: die hoort bij de rest. */
+    besteld: function () {
+      var k = TS.store.get('2s.kassa', {}), l = TS.mand.items();
+      l.forEach(function (x) { x.qty = (x.qty || 1) - (k[x.key] || 0); });
+      if (TS.mand.notitie() === k.notitie) TS.mand.zetNotitie('');
+      TS.mand.zetKassa([]);
+      TS.mand.save(l.filter(function (x) { return x.qty > 0; }));
+    },
+    /* antwoord: '' of, als niet alles in de mand kon, een zin voor de klant (die staat ook in de lade) */
     add: function (item) {
-      var l = TS.mand.items();
+      TS.eenKlik();
+      var l = TS.mand.items(), tel = (window.SITE || {}).phone;
       item.key = item.key || (item.handle + '|' + (item.variantId || ''));
-      item.qty = Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1));
       var bestaand = l.filter(function (x) { return x.key === item.key; })[0];
-      if (bestaand) bestaand.qty = Math.min(99, bestaand.qty + item.qty); else l.push(item);
-      TS.mand.save(l);
-      TS.emit('toegevoegd', { item: bestaand || item });
-      TS.meld('Toegevoegd aan je winkelmand');
-      return item;
+      var n = Math.max(1, parseInt(item.qty, 10) || 1) + (bestaand ? bestaand.qty : 0);
+      if (bestaand) bestaand.uniek = item.uniek; else l.push(item);   /* de titel in Shopify kan intussen gewijzigd zijn */
+      var max = item.uniek ? 1 : 99;
+      (bestaand || item).qty = Math.min(max, n);
+      var fout = !TS.mand.save(l) ? 'Je browser kan je winkelmand niet onthouden. Sta cookies toe voor deze site' + (tel ? ', of bel ons op ' + tel : '') + '.' :
+        n <= max ? '' : item.uniek ? 'Dit showroommodel ligt al in je winkelmand. Je kunt er één bestellen.' : 'Er liggen nu 99 stuks in je winkelmand. Dat is het maximum.';
+      TS.emit('toegevoegd', { item: bestaand || item, fout: fout });
+      TS.meld(fout || 'Toegevoegd aan je winkelmand');
+      return fout;
     },
     setQty: function (key, qty) {
       var l = TS.mand.items();
@@ -112,7 +189,7 @@
     if (catLaden) return catLaden;
     catLaden = new Promise(function (ok, nok) {
       var s = doc.createElement('script');
-      s.src = ROOT + 'assets/js/data.js';
+      s.src = ROOT + 'assets/js/data.js?v=' + TS.shopify.versie;   /* zelfde adres als in de html: één keer downloaden */
       s.onload = function () { ok(window.CATALOG); };
       s.onerror = nok;
       doc.head.appendChild(s);
@@ -171,7 +248,10 @@
     var basis = 'https://' + W;
     var BEWAAR = 10 * 60 * 1000;   /* live gegevens 10 minuten bewaren in de browser */
     var FEED = '2s.feed.v1';
-    var VERSIE_LIVE = '20261128b'; /* versie van shopify-bronnen.js en shopify-live.js (die laden we zelf) */
+    /* nog niet verlopen? Een tijdstip in de toekomst (de klok van het toestel stond vooruit) telt als verlopen */
+    function geldig(t) { var oud = Date.now() - t; return oud >= 0 && oud < BEWAAR; }
+    var PAUZE = 3 * 60 * 1000, DRUK = '2s.druk';   /* zoveel rust krijgt de winkel als ze twee keer na elkaar weigert */
+    var VERSIE_LIVE = '20261205a'; /* versie van shopify-bronnen.js en shopify-live.js (die laden we zelf) */
 
     var S = TS.shopify = {
       winkel: W,
@@ -180,7 +260,8 @@
       test: aan
     };
 
-    /* kassalink: dezelfde variant twee keer telt samen; regels zonder variantId gaan niet mee */
+    /* kassalink: dezelfde variant twee keer telt samen; regels zonder variantId gaan niet mee.
+       De notitie van de klant gaat mee als ?note= (Shopify zet ze bij de bestelling onder Notes). */
     S.kassaLink = function (items) {
       var som = {}, volgorde = [];
       (items || []).forEach(function (x) {
@@ -190,7 +271,9 @@
         som[id] += Math.max(1, parseInt(x.qty, 10) || 1);
       });
       if (!volgorde.length) return null;
-      return basis + '/cart/' + volgorde.map(function (id) { return id + ':' + Math.min(99, som[id]); }).join(',');
+      var notitie = TS.mand.notitie().trim();
+      return basis + '/cart/' + volgorde.map(function (id) { return id + ':' + Math.min(99, som[id]); }).join(',') +
+        (notitie ? '?' + String(new URLSearchParams({ note: notitie })).replace(/\+/g, '%20') : '');
     };
 
     /* ---- vingerafdruk (zelfde berekening als _bron/scripts/shopify-bronnen.mjs) */
@@ -209,7 +292,11 @@
         fnv(x.on.join('|') + '#' + x.vs.map(function (v) { return v[0] + ':' + v[1].map(leeg).join('/'); }).join('|'))].join('.');
     };
 
+    /* 2-Sleep zet "VERKOCHT!" in de titel van een verkocht model en laat de voorraad soms staan */
+    S.verkocht = function (titel) { return /verk+ocht/i.test(titel || ''); };
+
     /* ---- compacte vorm van een Shopify-product, uit products.json of uit /products/<handle>.js
+       beschikbaar = te koop op onze site: op voorraad in Shopify, met een prijs, en niet "VERKOCHT" in de titel
        {h, t, b, vd, pt, tg, pa, on: [optienamen], vs: [[id, [o1, o2, o3], prijs, oudePrijs|null, beschikbaar 0/1, beeldIndex|-1]],
         im: [[id, src, breedte, hoogte]]} */
     function geld(x, cent) {
@@ -241,7 +328,7 @@
         on: (p.options || []).map(function (o) { return o.name; }),
         vs: (p.variants || []).map(function (v) {
           var c = geld(v.compare_at_price, isJs), pr = geld(v.price, isJs);
-          return [v.id, [v.option1, v.option2, v.option3], pr, c && pr != null && c > pr ? c : null, v.available ? 1 : 0,
+          return [v.id, [v.option1, v.option2, v.option3], pr, c && pr != null && c > pr ? c : null, v.available && pr > 0 && !S.verkocht(p.title) ? 1 : 0,
             beeldIndex(im, v.featured_image && v.featured_image.src)];
         }),
         im: im
@@ -250,21 +337,39 @@
     S.compact = compact;
 
     function wacht(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+    /* antwoord: {ok, status, j: de gegevens}. De tijdslimiet geldt tot het hele antwoord binnen is, niet enkel het begin.
+       Vindt de winkel het te druk (429) of is er een storing, dan vragen we het na even wachten nog één keer. Een geweigerd
+       verzoek komt soms binnen als netwerkfout, zonder status (0). Lukt het weer niet, dan vraagt deze bezoeker PAUZE lang
+       niets meer (pauze()). Enkel als het al te lang duurde, proberen we niet opnieuw. */
     function haal(url, ms) {
+      function geweigerd(r) { return !r.status || r.status === 429 || r.status >= 500; }
+      return haalEens(url, ms).then(function (r) {
+        return !geweigerd(r) ? r : wacht(1500).then(function () { return haalEens(url, ms); }).then(function (r2) {
+          if (geweigerd(r2)) TS.store.set(DRUK, Date.now());
+          return r2;
+        });
+      });
+    }
+    function pauze() { return Math.abs(Date.now() - TS.store.get(DRUK, 0)) < PAUZE; }
+    function haalEens(url, ms) {
       var ctl = window.AbortController ? new AbortController() : null;
-      var klok = ctl ? setTimeout(function () { ctl.abort(); }, ms || 8000) : null;
-      return fetch(url, { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
-        .then(function (r) { if (klok) clearTimeout(klok); return r; }, function (e) { if (klok) clearTimeout(klok); throw e; });
+      return new Promise(function (ok, nok) {
+        var klok = setTimeout(function () { nok(new Error('te traag')); if (ctl) ctl.abort(); }, ms);
+        fetch(url, { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+          .then(function (r) { return r.ok ? r.json().then(function (j) { return { ok: true, status: r.status, j: j }; }) : { ok: false, status: r.status }; })
+          .catch(function () { return { ok: false, status: 0 }; })
+          .then(function (x) { clearTimeout(klok); ok(x); });
+      });
     }
 
     /* ---- de hele productlijst (alle pagina's). Mislukt één pagina, dan telt de hele lijst als mislukt:
        een halve lijst zou producten ten onrechte als "verdwenen" tonen. */
     var feedLaden = null, feedNu = null;
     function feedUitOpslag() {
-      if (feedNu && Date.now() - feedNu.t < BEWAAR) return feedNu;
+      if (feedNu && geldig(feedNu.t)) return feedNu;
       try {
         var x = JSON.parse(window.localStorage.getItem(FEED) || 'null');
-        if (x && x.w === W && x.l && Date.now() - x.t < BEWAAR) return maakIdx(x);
+        if (x && x.w === W && x.l && geldig(x.t)) return maakIdx(x);
       } catch (e) { /* geen opslag */ }
       return null;
     }
@@ -274,64 +379,100 @@
       d.l.forEach(function (p) { d.idx[p.h] = p; });
       return (feedNu = d);
     }
-    function haalPagina(n, poging) {
+    /* Kreeg een product in Shopify een nieuw adres (handle), dan herkennen we het aan zijn varianten: voor onze site houdt het
+       zijn oude adres (verhuisd = true). */
+    function oudeAdressen(l) {
+      var basis = (window.SHOPIFY_BASIS || {}).h || {}, er = {}, weg = {};
+      l.forEach(function (x) { er[x.h] = 1; });
+      Object.keys(basis).forEach(function (h) { if (!er[h]) weg[basis[h].split('.')[3]] = h; });
+      l.forEach(function (x) {
+        var oud = !basis[x.h] && weg[S.vinger(x).split('.')[3]];
+        if (oud) { x.h = oud; x.verhuisd = true; }
+      });
+    }
+    function haalPagina(n) {
       return haal(basis + '/products.json?limit=250&page=' + n, 12000).then(function (r) {
-        if (r.status === 429 && !poging) return wacht(1500).then(function () { return haalPagina(n, 1); });
         if (!r.ok) throw new Error('status ' + r.status);
-        return r.json().then(function (j) { return (j.products || []).map(function (p) { return compact(p, false); }); });
+        return r.j.products.map(function (p) { return compact(p, false); });
       });
     }
     function haalAllePaginas() {
-      var alle = [];
+      var paginas = [];
       function verder(van) {
         return Promise.all([van, van + 1, van + 2].map(function (n) { return haalPagina(n); })).then(function (res) {
-          res.forEach(function (r) { alle = alle.concat(r); });
+          paginas = paginas.concat(res);
           if (res[2].length === 250 && van < 13) return verder(van + 3);
-          return alle;
+          return paginas;
         });
       }
       return verder(1);
     }
+    /* Een lege of duidelijk te korte lijst is geen lijst: dan blijft de gebouwde site staan. Dat is zo als er een bijna lege
+       pagina staat vóór een pagina met producten, als de lijst stopt op een volle pagina en korter is dan bij de bouw (het
+       einde ontbreekt), of als er minder dan de helft van de producten van de bouw in staat. */
+    function onvolledig(paginas, n) {
+      var bouw = Object.keys((window.SHOPIFY_BASIS || {}).h || {}).length;
+      return !n || n < bouw / 2 || (n < bouw && n % 250 === 0) ||
+        paginas.some(function (r, i) { return r.length < 200 && paginas[i + 1] && paginas[i + 1].length; });
+    }
     S.feedVers = function () { return !!feedUitOpslag(); };
-    /* Promise met {t, l: [compact], idx: {handle: compact}} of null */
-    S.feed = function () {
+    /* Promise met {t, l: [compact], idx: {handle: compact}} of null. vers = niet de bewaarde lijst, altijd aan de winkel vragen. */
+    S.feed = function (vers) {
       if (!S.live) return Promise.resolve(null);
-      var c = feedUitOpslag();
+      var c = !vers && feedUitOpslag();
       if (c) return Promise.resolve(c);
       if (feedLaden) return feedLaden;
-      feedLaden = haalAllePaginas().then(function (l) {
-        var gezien = {}, uniek = l.filter(function (p) { if (gezien[p.h]) return false; gezien[p.h] = 1; return true; });
+      if (!vers && pauze()) return Promise.resolve(null);
+      feedLaden = Promise.all([haalAllePaginas(), S.laadBronnen()]).then(function (res) {
+        var gezien = {}, uniek = [].concat.apply([], res[0]).filter(function (p) { if (gezien[p.h]) return false; gezien[p.h] = 1; return true; });
+        if (onvolledig(res[0], uniek.length)) throw new Error('onvolledige lijst');
+        oudeAdressen(uniek);
         var d = { w: W, t: Date.now(), l: uniek };
-        try { window.localStorage.setItem(FEED, JSON.stringify(d)); }
-        catch (e) { try { window.localStorage.removeItem(FEED); } catch (e2) { /* vol of geblokkeerd: alleen in dit tabblad */ } }
+        try { window.localStorage.setItem(FEED, JSON.stringify(d)); } catch (e) { vergeetLijst(); /* vol of geblokkeerd: alleen in dit tabblad */ }
         feedLaden = null;
         return maakIdx(d);
-      }).catch(function () { feedLaden = null; return null; });
+      }).catch(function () { feedLaden = null; return feedUitOpslag(); });
       return feedLaden;
     };
+    function vergeetLijst() { feedNu = null; try { window.localStorage.removeItem(FEED); } catch (e) { /* geen opslag */ } }
 
-    /* ---- één Shopify-product: compact, {weg: true} (bestaat niet meer) of null (mislukt) */
-    var losGeheugen = {};
-    S.bron = function (h) {
-      var f = feedUitOpslag();
-      if (f) return Promise.resolve(f.idx[h] || { weg: true });
-      if (losGeheugen[h]) return losGeheugen[h];
-      var sleutel = '2s.live.' + h;
-      try {
-        var oud = JSON.parse(window.sessionStorage.getItem(sleutel) || 'null');
-        if (oud && oud.w === W && Date.now() - oud.t < BEWAAR) return (losGeheugen[h] = Promise.resolve(oud.d));
-      } catch (e) { /* gewoon ophalen */ }
-      losGeheugen[h] = haal(basis + '/products/' + encodeURIComponent(h) + '.js', 8000)
+    /* ---- één Shopify-product: compact, {weg: true} (bestaat niet meer) of null (mislukt).
+       Staat het niet in de productlijst, dan vragen we het apart. Bij een 404 beslist de lijst: staat het daar ook niet in (ook
+       niet onder een nieuw adres), dan bestaat het echt niet meer. Lukt de lijst niet, dan weten we het niet (null).
+       vers = altijd aan de winkel vragen, ook tijdens een pauze. */
+    var losGeheugen = {}, bezig = 0, rij = [];
+    /* hooguit 6 losse producten tegelijk (volle winkelmand): de rest wacht op zijn beurt */
+    function haalProduct(h) {
+      return new Promise(function (ok) { if (bezig < 6) { bezig++; ok(); } else rij.push(ok); })
+        .then(function () { return haal(basis + '/products/' + encodeURIComponent(h) + '.js', 8000); })
+        .finally(function () { if (rij.length) rij.shift()(); else bezig--; });
+    }
+    S.bron = function (h, vers) {
+      var f = feedUitOpslag(), x = (f && f.idx[h]) || null, sleutel = '2s.live.' + h;
+      if (!vers) {
+        if (x) return Promise.resolve(x);
+        if (losGeheugen[h]) return losGeheugen[h];
+        try {
+          var oud = JSON.parse(window.sessionStorage.getItem(sleutel) || 'null');
+          /* kent een nieuwere lijst het product niet meer, dan kijken we het opnieuw na */
+          if (oud && oud.w === W && geldig(oud.t) && !(f && f.t > oud.t)) return (losGeheugen[h] = Promise.resolve(oud.d));
+        } catch (e) { /* gewoon ophalen */ }
+        if (pauze()) return Promise.resolve(null);
+      }
+      losGeheugen[h] = haalProduct(h)
         .then(function (r) {
-          if (r.status === 404) return { weg: true };
-          if (!r.ok) throw new Error('status ' + r.status);
-          return r.json().then(function (j) { return compact(j, true); });
+          if (r.status === 404) return S.feed(vers).then(function (l) {
+            if (!l) throw new Error('geen lijst');
+            return l.idx[h] || { weg: true };
+          });
+          if (!r.ok || !r.j.variants.length) throw new Error('status ' + r.status);
+          return compact(r.j, true);
         })
         .then(function (d) {
           try { window.sessionStorage.setItem(sleutel, JSON.stringify({ w: W, t: Date.now(), d: d })); } catch (e) { /* vol */ }
           return d;
         })
-        .catch(function () { delete losGeheugen[h]; return null; });
+        .catch(function () { delete losGeheugen[h]; return x; });
       return losGeheugen[h];
     };
 
@@ -364,8 +505,8 @@
        Antwoord: {ok, mislukt, weg, varianten: {variantId: {p, c, a, bron}}, gekend: {bron: true}, prods: {bron: compact|null}}.
        Een variant die niet in "varianten" staat terwijl haar bron wel gekend is, bestaat niet meer in Shopify.
        weg = alle bronnen bestaan niet meer. Hooguit 3 bronnen en de lijst zit nog niet in de browser: één klein verzoek
-       per bron; anders de hele lijst (3 verzoeken, ook goed voor de volgende pagina's). */
-    S.liveProduct = function (handle, alleen) {
+       per bron; anders de hele lijst (3 verzoeken, ook goed voor de volgende pagina's). vers = niets uit de browser. */
+    S.liveProduct = function (handle, alleen, vers) {
       if (!S.live) return Promise.resolve(null);
       return (alleen && alleen.length ? Promise.resolve(alleen) : S.bronnen(handle)).then(function (lijst) {
         if (!lijst.length) return null;
@@ -375,34 +516,45 @@
           uit.ok++; uit.gekend[h] = true;
           if (d.weg) { uit.prods[h] = null; return; }
           uit.prods[h] = d;
-          d.vs.forEach(function (v) { uit.varianten[v[0]] = { p: v[2], c: v[3], a: !!v[4], bron: h }; });
+          zetVarianten(uit, d, h);
         }
-        var stap;
-        if (lijst.length > 3 && !S.feedVers()) {
-          stap = S.feed().then(function (f) { lijst.forEach(function (h) { verwerk(h, f ? (f.idx[h] || { weg: true }) : null); }); });
-        } else {
-          stap = Promise.all(lijst.map(function (h) { return S.bron(h).then(function (d) { verwerk(h, d); }); }));
-        }
-        return stap.then(function () {
+        var perStuk = lijst.length <= 3 || (!vers && S.feedVers());
+        return (perStuk ? Promise.resolve(true) : S.feed(vers)).then(function (f) {
+          return Promise.all(lijst.map(function (h) { return f ? S.bron(h, vers && perStuk) : null; }));
+        }).then(function (res) {
+          res.forEach(function (d, i) { verwerk(lijst[i], d); });
           uit.weg = !uit.mislukt && uit.ok > 0 && lijst.every(function (h) { return uit.prods[h] === null; });
           return uit;
         });
       });
     };
 
+    /* een product dat niet meer op onze site staat: zijn varianten zoeken we in de hele productlijst (zelfde vorm als liveProduct) */
+    function uitLijst(f) {
+      var uit = f && { ok: 1, mislukt: 0, varianten: {}, gekend: {} };
+      if (f) f.l.forEach(function (d) { zetVarianten(uit, d, d.h); });
+      return uit;
+    }
+    function zetVarianten(uit, d, bron) { d.vs.forEach(function (v) { uit.varianten[v[0]] = { p: v[2], c: v[3], a: !!v[4], bron: bron }; }); }
+
     /* winkelmand nakijken: uitverkochte of verdwenen varianten gaan eruit, prijzen worden bijgewerkt.
+       vers = met de stand van nu in plaats van de bewaarde gegevens (bij het afrekenen).
        Antwoord: {nagekeken: bool, wijzigingen: [{soort: 'uitverkocht'|'weg'|'prijs', item, oud, nieuw}]} */
-    S.controleerMand = function () {
+    S.controleerMand = function (vers) {
       var items = TS.mand.items();
       if (!S.live || !items.length) return Promise.resolve({ nagekeken: false, wijzigingen: [] });
       var perHandle = {};
       items.forEach(function (x) { (perHandle[x.handle] = perHandle[x.handle] || []).push(x); });
-      var handles = Object.keys(perHandle);
-      return Promise.all(handles.map(function (h) {
-        var bron = perHandle[h].map(function (x) { return x.bron; });
-        var alleBekend = bron.every(Boolean);
-        return S.liveProduct(h, alleBekend ? bron.filter(function (b, i) { return bron.indexOf(b) === i; }) : null);
-      })).then(function (res) {
+      /* meer dan 6 producten: één keer de hele lijst (3 verzoeken) in plaats van elk product apart */
+      var handles = Object.keys(perHandle), veel = handles.length > 6;
+      return (veel ? S.feed(vers) : Promise.resolve()).then(function () {
+        return Promise.all(handles.map(function (h) {
+          var bron = perHandle[h].map(function (x) { return x.bron; });
+          var alleBekend = bron.every(Boolean);
+          return S.liveProduct(h, alleBekend ? bron.filter(function (b, i) { return bron.indexOf(b) === i; }) : null, vers && !veel)
+            .then(function (live) { return live || S.feed(vers && !veel).then(uitLijst); });
+        }));
+      }).then(function (res) {
         var wijz = [], nagekeken = false, l = TS.mand.items();
         var weg = {};
         handles.forEach(function (h, i) {
@@ -426,8 +578,9 @@
           });
         });
         if (nagekeken) TS.mand.save(l.filter(function (y) { return !weg[y.key]; }));
+        if (vers && wijz.length) vergeetLijst();   /* de bewaarde lijst klopt niet meer */
         return { nagekeken: nagekeken, wijzigingen: wijz };
-      });
+      }).catch(function () { return { nagekeken: false, wijzigingen: [] }; });
     };
 
     /* zin voor de klant per wijziging (zonder de naam van de winkelsoftware) */
@@ -509,7 +662,10 @@
 
   /* ---------------------------------------------------------------- tellers en hartjes */
   function tellers() {
-    var nm = TS.mand.count(), nb = TS.bewaard.list().length;
+    /* een bewaard product dat intussen verdween, staat niet meer op de pagina Bewaard en telt dus niet mee
+       (pas als we weten of de winkel antwoordt: een nieuw product staat alleen in de live lijst) */
+    var klaar = window.CATALOG && doc.documentElement.hasAttribute('data-shopify-lijst');
+    var nm = TS.mand.count(), nb = TS.bewaard.list().filter(function (h) { return !klaar || TS.product(h); }).length;
     $$('[data-count="mand"]').forEach(function (el) { el.textContent = nm ? '(' + nm + ')' : ''; });
     $$('[data-count="bewaard"]').forEach(function (el) { el.textContent = nb ? '(' + nb + ')' : ''; });
   }
@@ -524,6 +680,7 @@
   }
   TS.hartjes = hartjes;
   TS.on('mand', tellers);
+  TS.on('catalogus', tellers);
   TS.on('bewaard', function () { tellers(); hartjes(); });
   window.addEventListener('storage', function () { tellers(); hartjes(); });
   doc.addEventListener('click', function (e) {
@@ -598,13 +755,13 @@
   function megamenu() {
     if (!kop) return;
     var knoppen = $$('[data-mega]', kop);
-    var open = null, timer = null, sluitTimer = null;
+    var open = null, timer = null, sluitTimer = null, viaMuis = false;   /* viaMuis: open omdat de muis erop staat, nog niet geklikt */
     var desktop = window.matchMedia('(min-width: 1024px)');
     function paneel(k) { return $('#mega-' + k); }
     function sluit(focus) {
       if (!open) return;
       var k = open, p = paneel(k), b = kop.querySelector('[data-mega="' + k + '"]');
-      p.classList.remove('is-open');
+      p.classList.remove('is-open'); p.inert = true;   /* tijdens het uitfaden kom je er met Tab niet meer in */
       b.setAttribute('aria-expanded', 'false');
       setTimeout(function () { if (!p.classList.contains('is-open')) p.hidden = true; }, 170);
       open = null;
@@ -614,20 +771,26 @@
       if (open === k) return;
       if (open) { var oud = paneel(open); oud.classList.remove('is-open'); oud.hidden = true; kop.querySelector('[data-mega="' + open + '"]').setAttribute('aria-expanded', 'false'); }
       var p = paneel(k);
-      p.hidden = false;
+      p.hidden = p.inert = false;
       requestAnimationFrame(function () { p.classList.add('is-open'); });
       kop.querySelector('[data-mega="' + k + '"]').setAttribute('aria-expanded', 'true');
       kop.classList.remove('kop--weg');
       open = k;
     }
     TS.sluitMega = sluit;
+    /* zoals het gsm-menu: niet meer open na de terugknop (met een vinger sluit het niet vanzelf) */
+    window.addEventListener('pagehide', function () { if (open) { var p = paneel(open); sluit(); p.hidden = true; } });
     knoppen.forEach(function (b) {
       var k = b.getAttribute('data-mega');
-      b.addEventListener('click', function () { if (open === k) sluit(); else openen(k); });
+      b.addEventListener('click', function (e) {
+        if (e.detail > 1) return;   /* dubbelklik = één klik */
+        if (open === k && !viaMuis) sluit(); else openen(k);
+        viaMuis = false;
+      });
       b.addEventListener('mouseenter', function () {
         if (!desktop.matches) return;
         clearTimeout(timer); clearTimeout(sluitTimer);
-        timer = setTimeout(function () { openen(k); }, 120);
+        timer = setTimeout(function () { if (open !== k) { openen(k); viaMuis = true; } }, 120);
       });
       b.addEventListener('mouseleave', function () { clearTimeout(timer); });
       b.addEventListener('keydown', function (e) {
@@ -638,7 +801,8 @@
     kop.addEventListener('mouseenter', function () { clearTimeout(sluitTimer); });
     doc.addEventListener('keydown', function (e) { if (e.key === 'Escape' && open) sluit(true); });
     doc.addEventListener('click', function (e) { if (open && !kop.contains(e.target)) sluit(); });
-    kop.addEventListener('focusout', function (e) { if (open && e.relatedTarget && !kop.contains(e.relatedTarget)) sluit(); });
+    /* het paneel staat bij zijn knop (zelfde li): ga je daar met Tab voorbij, dan sluit het */
+    kop.addEventListener('focusout', function (e) { if (open && e.relatedTarget && !paneel(open).parentNode.contains(e.relatedTarget)) sluit(); });
     /* foto in het megamenu wisselt mee met de afdeling waarover je gaat */
     $$('[data-mega-foto]', kop).forEach(function (a) {
       function zet() {
@@ -652,13 +816,16 @@
     });
   }
 
-  /* ---------------------------------------------------------------- focusval voor modale lagen */
+  /* ---------------------------------------------------------------- focusval voor modale lagen
+     Elke laag (menu, filters, winkelmand, zoeken, lichtbak, melding) heeft zelf tabindex="-1": na een klik op tekst blijft
+     de focus zo in de laag, en blijven Escape en Tab werken. */
   TS.focusVal = function (laag, e) {
     if (e.key !== 'Tab') return;
-    var f = $$('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])', laag)
-      .filter(function (x) { return x.offsetParent !== null || x === doc.activeElement; });
+    var f = $$('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]', laag)
+      .filter(function (x) { return x.getAttribute('tabindex') !== '-1' && (x.offsetParent !== null || x === doc.activeElement); });
     if (!f.length) return;
     var eerste = f[0], laatste = f[f.length - 1];
+    if (f.indexOf(doc.activeElement) === -1) { e.preventDefault(); (e.shiftKey ? laatste : eerste).focus(); return; }
     if (e.shiftKey && doc.activeElement === eerste) { e.preventDefault(); laatste.focus(); }
     else if (!e.shiftKey && doc.activeElement === laatste) { e.preventDefault(); eerste.focus(); }
   };
@@ -682,9 +849,11 @@
       m.classList.remove('is-open');
       body.classList.remove('is-gsm-open');
       opener.setAttribute('aria-expanded', 'false');
-      setTimeout(function () { m.hidden = true; }, reduce ? 0 : 300);
-      opener.focus();
+      setTimeout(function () { if (!m.classList.contains('is-open')) m.hidden = true; }, reduce ? 0 : 300);
+      opener.focus({ preventScroll: true });
     }
+    /* de browser bewaart de pagina zoals ze was: sluit het menu bij het weggaan, anders staat het nog open na de terugknop */
+    window.addEventListener('pagehide', function () { if (!m.hidden) { sluit(); m.hidden = true; } });
     opener.addEventListener('click', open);
     $('[data-gsm-sluit]', m).addEventListener('click', sluit);
     m.addEventListener('click', function (e) {
@@ -811,7 +980,9 @@
     s.addEventListener('focusin', function () { s.classList.add('is-pauze'); });
   }
 
-  /* ---------------------------------------------------------------- binnenkomst per sectie */
+  /* ---------------------------------------------------------------- binnenkomst per sectie
+     De html is meteen zichtbaar, ook als een script traag is of niet laadt. Alleen wat nu nog onder het scherm staat,
+     wacht (is-straks) en komt binnen als je erheen scrolt. */
   function reveal() {
     var els = $$('[data-reveal]');
     if (!els.length) return;
@@ -824,31 +995,31 @@
       perSectie.set(s, n + 1);
     });
     var io = new IntersectionObserver(function (es) {
-      es.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); } });
+      es.forEach(function (en) { if (en.isIntersecting) { en.target.classList.replace('is-straks', 'is-in'); io.unobserve(en.target); } });
     }, { rootMargin: '0px 0px -12% 0px' });
+    var onder = els.filter(function (el) { return el.getBoundingClientRect().top >= window.innerHeight; });
     els.forEach(function (el) {
-      var r = el.getBoundingClientRect();
-      if (r.top < window.innerHeight * 0.88) el.classList.add('is-in'); else io.observe(el);
+      if (onder.indexOf(el) === -1) el.classList.add('is-in'); else { el.classList.add('is-straks'); io.observe(el); }
     });
   }
 
-  /* ---------------------------------------------------------------- de voorbeeldmelding (één component) */
+  /* ---------------------------------------------------------------- melding dat er niets verstuurd is (één component) */
   var TEKST = {
-    bestelling: 'Hier zou je bestelling nu naar 2-Sleep gaan en volgt de betaling. In deze voorbeeldshop wordt niets besteld, betaald of verstuurd.',
-    afspraak: 'Hier zou je aanvraag nu naar 2-Sleep gaan. In deze voorbeeldshop wordt niets verstuurd.',
-    bericht: 'Hier zou je bericht nu naar 2-Sleep gaan. In deze voorbeeldshop wordt niets verstuurd.',
-    bezoek: 'Hier zou je bezoek nu bij 2-Sleep aangevraagd worden. In deze voorbeeldshop wordt niets verstuurd.'
+    bestelling: ['Online bestellen staat nog uit', 'Er is niets besteld, betaald of verstuurd.'],
+    afspraak: ['Je aanvraag is niet verstuurd', 'Dit formulier is nog niet aangesloten.'],
+    bericht: ['Je vraag is niet verstuurd', 'Dit formulier is nog niet aangesloten.']
   };
-  /* TS.voorbeeld(soort, {form, samenvatting (HTML), onClose}) */
+  /* TS.voorbeeld(soort, {form (wordt daarna leeggemaakt), tekst (HTML), samenvatting (HTML), onClose}) */
   TS.voorbeeld = function (soort, opts) {
     opts = opts || {};
+    TS.eenKlik();   /* een late dubbelklik treft anders de achtergrond en sluit de melding */
     var opener = doc.activeElement;
     var scrim = doc.createElement('div');
     scrim.className = 'scrim';
     var mand = soort === 'bestelling';
-    scrim.innerHTML = '<div class="melding vel" role="dialog" aria-modal="true" aria-labelledby="melding-kop">' +
+    scrim.innerHTML = '<div class="melding vel" role="dialog" aria-modal="true" aria-labelledby="melding-kop" tabindex="-1">' +
       '<img class="melding__mono" src="' + ROOT + 'assets/img/ui/monogram-2sleep.png" alt="" width="56" height="56">' +
-      '<h2 id="melding-kop" tabindex="-1">Dit is een voorbeeldshop</h2><p>' + (TEKST[soort] || TEKST.bericht) + '</p>' +
+      '<h2 id="melding-kop" tabindex="-1">' + TEKST[soort][0] + '</h2><p>' + (opts.tekst || TEKST[soort][1]) + '</p>' +
       (opts.samenvatting ? '<div class="melding__samenvatting">' + opts.samenvatting + '</div>' : '') +
       '<div class="melding__knoppen"><button type="button" class="knop knop--vol" data-terug>Terug naar de shop</button>' +
       (mand ? '<button type="button" class="tlink" data-leeg>Mand leegmaken</button>' : '') + '</div></div>';
@@ -872,32 +1043,39 @@
   };
 
   /* formulieren zonder action: valideren en dan de voorbeeldmelding. Persoonlijke velden hebben geen name. */
+  TS.mailOk = function (w) { return /^[^\s@.,;:<>()"]+(\.[^\s@.,;:<>()"]+)*@([\p{L}\d-]+\.)+\p{L}{2,}$/u.test(w); };
+  function telOk(w) { var n = w.replace(/\D/g, '').length; return n > 7 && n < 16 && !/\p{L}/u.test(w); }
+  function veldFout(v) {   /* zet of wist de fout onder één veld; antwoordt of er een fout is */
+    var id = v.id + '-fout';
+    var oud = doc.getElementById(id); if (oud) oud.remove();
+    v.removeAttribute('aria-invalid'); v.removeAttribute('aria-describedby');
+    var w = String(v.value || '').trim();
+    var fout = !w ? (v.required ? 'Vul dit veld in.' : '') :
+      v.type === 'email' && !TS.mailOk(w) ? 'Vul een geldig e-mailadres in.' :
+      v.type === 'tel' && !telOk(w) ? 'Vul een geldig telefoonnummer in.' : '';
+    if (!fout) return false;
+    var p = doc.createElement('p');
+    p.className = 'veld__fout'; p.id = id;
+    p.innerHTML = '<span aria-hidden="true">!</span> ' + fout;
+    (v.closest('.veld, .drie__cel') || v.parentNode).appendChild(p);
+    v.setAttribute('aria-invalid', 'true'); v.setAttribute('aria-describedby', id);
+    return true;
+  }
   TS.valideer = function (form) {
     var fout = null;
-    $$('input[required], textarea[required], select[required]', form).forEach(function (v) {
-      var id = v.id + '-fout';
-      var oud = doc.getElementById(id); if (oud) oud.remove();
-      v.removeAttribute('aria-invalid');
-      var leeg = !String(v.value || '').trim();
-      var slecht = !leeg && v.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.value);
-      if (leeg || slecht) {
-        var p = doc.createElement('p');
-        p.className = 'veld__fout'; p.id = id;
-        p.innerHTML = '<span aria-hidden="true">!</span> ' + (slecht ? 'Vul een geldig e-mailadres in.' : 'Vul dit veld in.');
-        (v.closest('.veld, .drie__cel') || v.parentNode).appendChild(p);
-        v.setAttribute('aria-invalid', 'true'); v.setAttribute('aria-describedby', id);
-        if (!fout) fout = v;
-      }
+    $$('input, textarea, select', form).forEach(function (v) {
+      if (veldFout(v) && !fout) fout = v;
     });
     if (fout) { fout.focus(); TS.meld('Niet alle velden zijn juist ingevuld.'); return false; }
     return true;
   };
   function formulieren() {
     $$('[data-voorbeeld-form]').forEach(function (f) {
+      f.addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) veldFout(e.target); });   /* verbeterd: de fout verdwijnt */
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         if (!TS.valideer(f)) return;
-        TS.voorbeeld(f.getAttribute('data-voorbeeld-form'), { form: f });
+        TS.voorbeeld(f.getAttribute('data-voorbeeld-form'), { tekst: f.getAttribute('data-melding') });   /* de ingevulde tekst blijft staan */
       });
     });
   }
@@ -909,7 +1087,7 @@
     var i = start || 0;
     var lb = doc.createElement('div');
     lb.className = 'lichtbak';
-    lb.setAttribute('role', 'dialog'); lb.setAttribute('aria-modal', 'true'); lb.setAttribute('aria-label', 'Foto vergroot');
+    lb.tabIndex = -1; lb.setAttribute('role', 'dialog');lb.setAttribute('aria-modal', 'true'); lb.setAttribute('aria-label', 'Foto vergroot');
     lb.innerHTML = '<div class="lichtbak__kop"><p class="lichtbak__tel" aria-live="polite"></p><div class="lichtbak__knoppen">' +
       '<button type="button" data-lb-zoom>Vergroot</button><button type="button" data-lb-sluit aria-label="Sluiten">' + TS.icoon('sluiten') + '</button></div></div>' +
       '<div class="lichtbak__vlak" data-lb-vlak><img alt=""></div>' +
@@ -917,25 +1095,42 @@
     body.appendChild(lb);
     body.style.overflow = 'hidden';
     var im = $('img', lb), vlak = $('[data-lb-vlak]', lb), zk = $('[data-lb-zoom]', lb);
+    var px = 50, py = 50;   /* het punt van de foto (in %) van waaruit ze vergroot */
+    function punt(x, y) {
+      px = Math.max(0, Math.min(100, x)); py = Math.max(0, Math.min(100, y));
+      im.style.transformOrigin = px + '% ' + py + '%';
+    }
     function toon() {
-      vlak.classList.remove('is-zoom'); zk.textContent = 'Vergroot';
+      vlak.classList.remove('is-zoom'); zk.textContent = 'Vergroot'; punt(50, 50);
       im.src = items[i].src; im.alt = items[i].alt || '';
       $('.lichtbak__tel', lb).textContent = items.length > 1 ? (i + 1) + ' van ' + items.length : '';
     }
     function zoom() {
       var aan = !vlak.classList.contains('is-zoom');
       vlak.classList.toggle('is-zoom', aan); zk.textContent = aan ? 'Verklein' : 'Vergroot';
-      if (!aan) im.style.transformOrigin = '';
+      if (!aan) punt(50, 50);
     }
-    function sluit() { lb.remove(); body.style.overflow = ''; if (opener && opener.focus) opener.focus(); }
+    function sluit() {
+      lb.remove(); body.style.overflow = '';
+      if (!doc.contains(opener)) opener = $('[data-zoom][tabindex="0"]');   /* de galerij is intussen opnieuw gemaakt (live uit Shopify) */
+      if (opener && opener.focus) opener.focus({ preventScroll: true });
+    }
     toon();
     zk.addEventListener('click', zoom);
-    im.addEventListener('click', zoom);
-    vlak.addEventListener('mousemove', function (e) {
-      if (!vlak.classList.contains('is-zoom')) return;
+    function richt(e) {
       var r = im.getBoundingClientRect();
-      var x = ((e.clientX - r.left) / r.width) * 100, y = ((e.clientY - r.top) / r.height) * 100;
-      im.style.transformOrigin = Math.max(0, Math.min(100, x)) + '% ' + Math.max(0, Math.min(100, y)) + '%';
+      punt(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
+    }
+    /* vergroot waar je klikt of tikt */
+    im.addEventListener('click', function (e) { if (!vlak.classList.contains('is-zoom')) richt(e); zoom(); });
+    /* vergroot: de muis wijst aan wat je ziet, een vinger verschuift de foto */
+    var vinger = null;
+    vlak.addEventListener('pointerdown', function (e) { if (e.isPrimary) vinger = e; });
+    vlak.addEventListener('pointermove', function (e) {
+      if (!vlak.classList.contains('is-zoom') || !e.isPrimary) return;
+      if (e.pointerType === 'mouse') { richt(e); return; }
+      if (vinger) punt(px - (e.clientX - vinger.clientX) / im.offsetWidth * 100, py - (e.clientY - vinger.clientY) / im.offsetHeight * 100);
+      vinger = e;
     });
     $('[data-lb-sluit]', lb).addEventListener('click', sluit);
     var v = $('[data-lb-vorig]', lb), n = $('[data-lb-volg]', lb);
@@ -1097,7 +1292,7 @@
     });
   }
 
-  /* cookiebanner: [data-cookie] onderaan elke pagina. Verschijnt zolang er geen keuze is; elk element met
+  /* cookiebanner: [data-cookie] vooraan in elke pagina. Verschijnt zolang er geen keuze is; elk element met
      [data-cookie-instellingen] opent hem opnieuw, met de keuzes open. Weigeren is even makkelijk als toestaan. */
   function cookiebanner() {
     var c = $('[data-cookie]');
@@ -1111,12 +1306,10 @@
       c.hidden = false;
     }
     function klaar(extern) {
-      TS.toestemming.zet({ extern: extern });
-      c.hidden = true;
+      TS.toestemming.zet({ extern: extern });   /* het event sluit de banner */
       TS.meld(extern ? 'Je keuze is bewaard: externe inhoud mag laden.' : 'Je keuze is bewaard: alleen wat nodig is.');
       if (terug && doc.contains(terug)) terug.focus();
       terug = null;
-      cookiestatus();
     }
     c.addEventListener('click', function (e) {
       var k = e.target.closest('button');
@@ -1125,6 +1318,13 @@
       else if (k.hasAttribute('data-cookie-nodig')) klaar(false);
       else if (k.hasAttribute('data-cookie-bewaar')) klaar(vink.checked);
       else if (k.hasAttribute('data-cookie-kies')) { toon(true); vink.focus(); }
+    });
+    /* Escape sluit zonder te kiezen: er verandert niets, en zonder eerdere keuze komt de vraag terug op de volgende pagina */
+    c.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      c.hidden = true;
+      if (terug) terug.focus();
+      terug = null;
     });
     doc.addEventListener('click', function (e) {
       var k = e.target.closest('[data-cookie-instellingen]');
@@ -1135,6 +1335,16 @@
       var h = $('.cookie__kop', c); if (h) h.focus();
     });
     if (!TS.toestemming.gekozen()) toon(false);
+    /* zodra er een keuze is, verdwijnt de banner. Ze kan ook bij de kaart gemaakt zijn, in een ander tabblad, of op een
+       andere pagina waarna de klant met de terugknop terugkeert. */
+    var stand = JSON.stringify(TS.toestemming.lees());
+    TS.on('toestemming', function (e) { stand = JSON.stringify(e.detail); c.hidden = true; cookiestatus(); });
+    function elders() {
+      var t = TS.toestemming.lees();
+      if (t && JSON.stringify(t) !== stand) TS.emit('toestemming', t);
+    }
+    window.addEventListener('storage', function (e) { if (e.key === TOEST) elders(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) elders(); });
   }
 
   /* cookiepagina: toont de huidige keuze ([data-cookie-status]) */
