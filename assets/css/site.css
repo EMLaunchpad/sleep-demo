@@ -1627,7 +1627,11 @@ html:not(.js) .schuif__greep { display: none; }
 .extern.is-open { padding: 0; min-height: 0; }
 .extern__intrekken { margin-top: 12px; font-size: var(--step-small); }
 .extern__frame { display: block; width: 100%; height: clamp(320px, 55vh, 520px); border: 0; }
-.extern__frame--formulier { height: 760px; background: var(--sheet); }
+/* formulier van ons platform: form_embed.js zet de echte hoogte; doorzichtig, zodat de tegelkleur van het vak doorloopt */
+.extern__frame--formulier { height: 740px; background: transparent; }
+/* het formuliervak staat al in een tegelvak (.bblok--formulier): geen tweede rand, tekst lijnt uit met de kop */
+.extern[data-extern="formulier"] { padding: 4px 0 0; min-height: 0; }
+.extern a[href^="tel:"] { white-space: nowrap; }
 @media (max-width: 767px) { .extern { padding: 24px 20px; } }
 
 /* cookiebanner: klein, onderaan rechts (links staan de koppen en knoppen), nooit over het eerste scherm

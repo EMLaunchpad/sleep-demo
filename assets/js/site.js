@@ -251,7 +251,7 @@
     /* nog niet verlopen? Een tijdstip in de toekomst (de klok van het toestel stond vooruit) telt als verlopen */
     function geldig(t) { var oud = Date.now() - t; return oud >= 0 && oud < BEWAAR; }
     var PAUZE = 3 * 60 * 1000, DRUK = '2s.druk';   /* zoveel rust krijgt de winkel als ze twee keer na elkaar weigert */
-    var VERSIE_LIVE = '20261205a'; /* versie van shopify-bronnen.js en shopify-live.js (die laden we zelf) */
+    var VERSIE_LIVE = '20261205b'; /* versie van shopify-bronnen.js en shopify-live.js (die laden we zelf) */
 
     var S = TS.shopify = {
       winkel: W,
@@ -1006,8 +1006,7 @@
   /* ---------------------------------------------------------------- melding dat er niets verstuurd is (één component) */
   var TEKST = {
     bestelling: ['Online bestellen staat nog uit', 'Er is niets besteld, betaald of verstuurd.'],
-    afspraak: ['Je aanvraag is niet verstuurd', 'Dit formulier is nog niet aangesloten.'],
-    bericht: ['Je vraag is niet verstuurd', 'Dit formulier is nog niet aangesloten.']
+    afspraak: ['Je aanvraag is niet verstuurd', 'Dit formulier is nog niet aangesloten.']
   };
   /* TS.voorbeeld(soort, {form (wordt daarna leeggemaakt), tekst (HTML), samenvatting (HTML), onClose}) */
   TS.voorbeeld = function (soort, opts) {
@@ -1042,43 +1041,8 @@
     return { sluit: sluit };
   };
 
-  /* formulieren zonder action: valideren en dan de voorbeeldmelding. Persoonlijke velden hebben geen name. */
+  /* e-mailadres nakijken (afrekenen.js). Het contactformulier komt uit ons platform en valideert zelf. */
   TS.mailOk = function (w) { return /^[^\s@.,;:<>()"]+(\.[^\s@.,;:<>()"]+)*@([\p{L}\d-]+\.)+\p{L}{2,}$/u.test(w); };
-  function telOk(w) { var n = w.replace(/\D/g, '').length; return n > 7 && n < 16 && !/\p{L}/u.test(w); }
-  function veldFout(v) {   /* zet of wist de fout onder één veld; antwoordt of er een fout is */
-    var id = v.id + '-fout';
-    var oud = doc.getElementById(id); if (oud) oud.remove();
-    v.removeAttribute('aria-invalid'); v.removeAttribute('aria-describedby');
-    var w = String(v.value || '').trim();
-    var fout = !w ? (v.required ? 'Vul dit veld in.' : '') :
-      v.type === 'email' && !TS.mailOk(w) ? 'Vul een geldig e-mailadres in.' :
-      v.type === 'tel' && !telOk(w) ? 'Vul een geldig telefoonnummer in.' : '';
-    if (!fout) return false;
-    var p = doc.createElement('p');
-    p.className = 'veld__fout'; p.id = id;
-    p.innerHTML = '<span aria-hidden="true">!</span> ' + fout;
-    (v.closest('.veld, .drie__cel') || v.parentNode).appendChild(p);
-    v.setAttribute('aria-invalid', 'true'); v.setAttribute('aria-describedby', id);
-    return true;
-  }
-  TS.valideer = function (form) {
-    var fout = null;
-    $$('input, textarea, select', form).forEach(function (v) {
-      if (veldFout(v) && !fout) fout = v;
-    });
-    if (fout) { fout.focus(); TS.meld('Niet alle velden zijn juist ingevuld.'); return false; }
-    return true;
-  };
-  function formulieren() {
-    $$('[data-voorbeeld-form]').forEach(function (f) {
-      f.addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) veldFout(e.target); });   /* verbeterd: de fout verdwijnt */
-      f.addEventListener('submit', function (e) {
-        e.preventDefault();
-        if (!TS.valideer(f)) return;
-        TS.voorbeeld(f.getAttribute('data-voorbeeld-form'), { tekst: f.getAttribute('data-melding') });   /* de ingevulde tekst blijft staan */
-      });
-    });
-  }
 
   /* ---------------------------------------------------------------- lichtbak: TS.lichtbak([{src, alt}], start) */
   TS.lichtbak = function (items, start) {
@@ -1263,10 +1227,26 @@
         f.title = v.getAttribute('data-extern-titel') || '';
         f.loading = 'lazy';
         f.referrerPolicy = 'no-referrer-when-downgrade';
-        f.className = 'extern__frame' + (v.getAttribute('data-extern') === 'formulier' ? ' extern__frame--formulier' : '');
+        var formulier = v.getAttribute('data-extern') === 'formulier';
+        f.className = 'extern__frame' + (formulier ? ' extern__frame--formulier' : '');
+        if (formulier) {   /* embed van ons platform: form_embed.js zet de hoogte van het iframe juist */
+          var id = f.src.split('?')[0].split('/').pop();
+          f.id = 'inline-' + id;
+          f.setAttribute('data-layout', "{'id':'INLINE'}");
+          f.setAttribute('data-trigger-type', 'alwaysShow');
+          f.setAttribute('data-form-id', id);
+          f.loading = 'eager';
+        }
         v.innerHTML = '';
         v.appendChild(f);
         v.classList.add('is-open');
+        if (formulier && !doc.querySelector('script[data-form-embed]')) {
+          var sc = doc.createElement('script');
+          sc.src = 'https://link.msgsndr.com/js/form_embed.js';
+          sc.async = true;
+          sc.setAttribute('data-form-embed', '');
+          doc.body.appendChild(sc);
+        }
         if (metIntrekken && !intrek) {
           intrek = doc.createElement('p'); intrek.className = 'extern__intrekken';
           var b = doc.createElement('button'); b.type = 'button'; b.className = 'tlink'; b.setAttribute('data-cookie-instellingen', '');
@@ -1363,7 +1343,7 @@
     tellers(); hartjes(); uren();
     kopScroll(); megamenu(); gsmMenu();
     wandel(); merkTabs(); prijslijst(); strook();
-    formulieren(); wanden(); schuif(); stage(); merkIndex(); TS.rijen(); extern(); cookiebanner(); cookiestatus();
+    wanden(); schuif(); stage(); merkIndex(); TS.rijen(); extern(); cookiebanner(); cookiestatus();
     reveal();
     TS.emit('klaar', {});
     liveLaag();
