@@ -13,7 +13,7 @@
     var actie;
     if (item) actie = '<button type="button" class="knop knop--zacht" data-bw-mand="' + p.handle + '">In winkelmand<span class="vh"> ' + esc(p.brand + ' ' + p.nameShort) + '</span></button>';
     else if (p.status === 'beschikbaar') actie = '<a class="knop knop--zacht" href="' + TS.productUrl(p.handle) + '">Maak je keuze<span class="vh"> voor ' + esc(p.brand + ' ' + p.nameShort) + '</span></a>';
-    else actie = '<a class="knop knop--zacht" href="' + R + 'bezoek.html#contact">Vraag naar een alternatief</a>';
+    else actie = '<a class="knop knop--zacht" href="' + TS.url('bezoek.html') + '#contact">Vraag naar een alternatief</a>';
     return '<li class="bkaart">' + TS.kaart(p, { sizes: '(min-width: 1280px) 23vw, (min-width: 768px) 31vw, 47vw' }) +
       '<div class="bkaart__acties">' + actie +
       '<button type="button" class="tlink" data-bw-weg="' + p.handle + '">Verwijder<span class="vh"> ' + esc(p.brand + ' ' + p.nameShort) + '</span></button></div></li>';
@@ -26,12 +26,12 @@
       var f = R + 'assets/img/ui/blog-hoeslakens-kleuren-4x3-600.webp';
       mount.innerHTML = '<div class="bewaard__leeg"><div class="bewaard__leegtekst"><p class="lead">Nog niets bewaard.</p>' +
         '<p>Tik op het hartje bij een product, dan vind je het hier terug. Handig om te vergelijken of om mee te nemen naar je bezoek in Heers.</p>' +
-        '<p><a class="knop knop--vol" href="' + R + 'slaapwijzer.html">Probeer de slaapwijzer</a> <a class="tlink" href="' + R + 'index.html#afdelingen">Bekijk de afdelingen</a></p></div>' +
+        '<p><a class="knop knop--vol" href="' + TS.url('slaapwijzer.html') + '">Probeer de slaapwijzer</a> <a class="tlink" href="' + TS.url('index.html') + '#afdelingen">Bekijk de afdelingen</a></p></div>' +
         '<figure class="bewaard__leegfoto"><img src="' + f + '" alt="Stapels hoeslakens in alle kleuren" width="600" height="450" loading="lazy" decoding="async"></figure></div>';
     } else {
       var n = lijst.length;
       mount.innerHTML = '<div class="bewaard__balk"><p class="bewaard__tel">' + n + (n === 1 ? ' product bewaard' : ' producten bewaard') + '</p>' +
-        '<a class="knop knop--vol" href="' + R + 'bezoek.html">Kom ze testen in Heers</a></div>' +
+        '<a class="knop knop--vol" href="' + TS.url('bezoek.html') + '">Kom ze testen in Heers</a></div>' +
         '<h2 class="vh">Je bewaarde producten</h2><ul class="raster">' + lijst.map(kaart).join('') + '</ul>';
     }
     TS.hartjes();

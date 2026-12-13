@@ -25,7 +25,9 @@
     ['Verzenden', 'verzenden.html', 'levering leveren levertijd bezorgen verzendkosten afhalen'],
     ['Retourneren', 'retourneren.html', 'retour ruilen terugsturen terugbrengen terugbetaling'],
     ['Betalen', 'betalen.html', 'betaling overschrijving bancontact visa mastercard paypal'],
-    ['Bezoek onze showroom', 'bezoek.html', 'openingsuren openingstijden uren adres route winkel contact telefoon afspraak'],
+    ['Bezoek onze showroom in Heers', 'bezoek.html', 'openingsuren openingstijden uren adres route winkel contact telefoon afspraak heers limburg haspengouw sint-truiden showroom'],
+    ['Blog', 'blog/index.html', 'artikels artikel nieuws tips'],
+    ['Textiel en beddengoed', 'textiel.html', 'bedlinnen beddengoed'],
     ['Maatkasten en dressings', 'maatkasten.html', 'kast kleerkast inloopkast maatwerk op maat'],
     ['TAILORmade by 2-Sleep', 'tailormade.html', 'bed rond maatwerk op maat'],
     ['Testkussens en proefslapen', 'testslapen.html', 'hotel'],
@@ -66,7 +68,7 @@
     IDX.map(function (x) { return x.t + x.b + x.c + x.m + x.z; }).concat(Object.keys(SYN), PAGINAS.map(function (x) { return x.zoek; })).join(' ').split(' ').forEach(function (x) { w[x] = 1; });
     WOORDEN = Object.keys(w);
     IDX.forEach(function (x) { x.s = x.c.trim().split(' ').reduce(function (l, y) { return l.concat(y, enkelvoud(y)); }, []); });   /* de eigen afdeling, ook in het enkelvoud */
-    ALLES = ' ' + IDX.map(function (x) { return x.k + x.g; }).concat(WOORDEN, C.advice.map(function (a) { return norm(a.title); })).join(' ') + ' ';
+    ALLES = ' ' + IDX.map(function (x) { return x.k + x.g; }).concat(WOORDEN, C.advice.map(function (a) { return norm(a.title + ' ' + (a.zoek || '')); })).join(' ') + ' ';
     return IDX;
   }
   /* gewone namen voor een bedmaat, met de breedte van het bed (van, tot). Een dekbed is 60 cm breder: de richtlijn van advies/dekbed-maat.html */
@@ -215,7 +217,7 @@
       producten: zoekProducten,
       afdelingen: function (w) { return zoekLijst(C.categories.concat(C.special), w, function (c) { return norm(c.name + bed(c.slug)); }); },
       merken: function (w) { return zoekLijst(C.brands, w, function (b) { return merkTekst(b.name); }); },
-      advies: function (w) { return zoekLijst(C.advice, w, function (a) { return norm(a.title); }).slice(0, 4); },
+      advies: function (w) { return zoekLijst(C.advice, w, function (a) { return norm(a.title + ' ' + (a.zoek || '')); }).slice(0, 4); },
       paginas: function (w) { return zoekLijst(PAGINAS, w, function (x) { return x.zoek; }, true); }
     };
     var soorten = Object.keys(ZOEK);
@@ -271,7 +273,7 @@
     paneel = doc.createElement('div');
     paneel.className = 'zoek'; paneel.hidden = true;
     paneel.tabIndex = -1; paneel.setAttribute('role', 'dialog');paneel.setAttribute('aria-modal', 'true'); paneel.setAttribute('aria-labelledby', 'zoek-label');
-    paneel.innerHTML = '<form class="zoek__form" role="search" action="' + R + 'zoeken.html" data-zoek-form>' +
+    paneel.innerHTML = '<form class="zoek__form" role="search" action="' + TS.url('zoeken.html') + '" data-zoek-form>' +
       '<label class="zoek__label" id="zoek-label" for="zoek-veld">Zoek in de collectie</label>' +
       '<div class="zoek__rij">' + ZOEK_IC +
       '<input class="zoek__veld" id="zoek-veld" type="search" name="q" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Bv. Hästens, donsdekbed of 180/200"' +
@@ -315,11 +317,11 @@
     var C = window.CATALOG;
     var html = '', meld = '';
     if (q.length < 2) {
-      var afd = C.categories.map(function (c, i) { return linkOptie('zo-a' + i, R + c.url, c.name, c.count, ''); }).join('');
+      var afd = C.categories.map(function (c, i) { return linkOptie('zo-a' + i, TS.url(c.url), c.name, c.count, ''); }).join('');
       var rec = TS.recent.list().map(TS.product).filter(Boolean).slice(0, 4);
       html = '<div class="zres" id="zoek-lijst" role="listbox" aria-label="Snelkoppelingen">' +
         '<div class="zres__kol">' + (rec.length ? groep('zg-r', 'Recent bekeken', rec.map(function (p, i) { return prodOptie(p, 'r' + i, ''); }).join('')) :
-          groep('zg-s', 'Showroom en promoties', C.special.map(function (s, i) { return linkOptie('zo-s' + i, R + s.url, s.name, s.count, ''); }).join(''))) + '</div>' +
+          groep('zg-s', 'Showroom en promoties', C.special.map(function (s, i) { return linkOptie('zo-s' + i, TS.url(s.url), s.name, s.count, ''); }).join(''))) + '</div>' +
         '<div class="zres__kol">' + groep('zg-a', 'Afdelingen', afd) + '</div></div>';
       meld = '';
     } else {
@@ -329,19 +331,19 @@
         html = '<div class="zres" id="zoek-lijst" role="listbox" aria-label="Afdelingen"><div class="zres__kol"><div>' +
           '<p class="zres__leeg">Niets gevonden voor ‘' + esc(q) + '’.</p>' +
           '<p>Vraag het ons: <a href="tel:' + esc((window.SITE && window.SITE.phoneLink) || '+3211759343') + '">' + esc((window.SITE && window.SITE.phone) || '011 75 93 43') + '</a></p></div></div>' +
-          '<div class="zres__kol">' + groep('zg-a', 'Afdelingen', C.categories.map(function (c, i) { return linkOptie('zo-a' + i, R + c.url, c.name, c.count, ''); }).join('')) + '</div></div>';
+          '<div class="zres__kol">' + groep('zg-a', 'Afdelingen', C.categories.map(function (c, i) { return linkOptie('zo-a' + i, TS.url(c.url), c.name, c.count, ''); }).join('')) + '</div></div>';
         meld = 'Niets gevonden voor ' + q + '.';
       } else {
         var links = '';
-        if (r.afdelingen.length) links += groep('zg-a', 'Afdelingen', r.afdelingen.map(function (c, i) { return linkOptie('zo-a' + i, R + c.url, c.name, c.count, q); }).join(''));
-        if (r.merken.length) links += groep('zg-m', 'Merken', r.merken.map(function (b, i) { return linkOptie('zo-m' + i, R + b.url, b.name, b.count, q); }).join(''));
-        if (r.advies.length) links += groep('zg-v', 'Advies', r.advies.map(function (a, i) { return linkOptie('zo-v' + i, R + a.url, a.title, null, q); }).join(''));
-        if (r.paginas.length) links += groep('zg-i', 'Pagina\'s', r.paginas.map(function (x, i) { return linkOptie('zo-i' + i, R + x.url, x.title, null, q); }).join(''));
+        if (r.afdelingen.length) links += groep('zg-a', 'Afdelingen', r.afdelingen.map(function (c, i) { return linkOptie('zo-a' + i, TS.url(c.url), c.name, c.count, q); }).join(''));
+        if (r.merken.length) links += groep('zg-m', 'Merken', r.merken.map(function (b, i) { return linkOptie('zo-m' + i, TS.url(b.url), b.name, b.count, q); }).join(''));
+        if (r.advies.length) links += groep('zg-v', 'Advies', r.advies.map(function (a, i) { return linkOptie('zo-v' + i, TS.url(a.url), a.title, null, q); }).join(''));
+        if (r.paginas.length) links += groep('zg-i', 'Pagina\'s', r.paginas.map(function (x, i) { return linkOptie('zo-i' + i, TS.url(x.url), x.title, null, q); }).join(''));
         html = '<div class="zres" id="zoek-lijst" role="listbox" aria-label="Zoekresultaten">' +
           '<div class="zres__kol">' + (r.zonder ? '<p class="zres__leeg">' + esc(zonderTekst(r)) + '</p>' : '') + (n ? groep('zg-p', 'Producten', r.producten.slice(0, 6).map(function (p, i) { return prodOptie(p, i, q); }).join('')) :
             '<p class="zres__leeg">Geen producten voor ‘' + esc(q) + '’.</p>') + '</div>' +
           '<div class="zres__kol">' + links + '</div></div>' +
-          (n > 6 ? '<p class="zres__alle"><a class="knop knop--zacht" href="' + R + 'zoeken.html?q=' + encodeURIComponent(q) + '">Alle ' + n + ' resultaten</a></p>' : '');
+          (n > 6 ? '<p class="zres__alle"><a class="knop knop--zacht" href="' + TS.url('zoeken.html') + '?q=' + encodeURIComponent(q) + '">Alle ' + n + ' resultaten</a></p>' : '');
         meld = (r.zonder ? zonderTekst(r) + ' ' : '') + aantal(n, 'product', 'producten') + (r.afdelingen.length ? ', ' + aantal(r.afdelingen.length, 'afdeling', 'afdelingen') : '') +
           (r.merken.length ? ', ' + aantal(r.merken.length, 'merk', 'merken') : '') + '. Gebruik de pijltjes om te kiezen.';
       }
@@ -384,7 +386,7 @@
     veld.focus(); veld.select();   /* het vorige woord staat er nog: typen vervangt het */
     if (opener && opener.setAttribute) opener.setAttribute('aria-expanded', 'true');
     TS.loadCatalog().then(teken).catch(function () {
-      res.innerHTML = '<p>De collectie kon niet geladen worden. Probeer <a class="tlink" href="' + R + 'zoeken.html">de zoekpagina</a>.</p>';
+      res.innerHTML = '<p>De collectie kon niet geladen worden. Probeer <a class="tlink" href="' + TS.url('zoeken.html') + '">de zoekpagina</a>.</p>';
     });
   }
   function sluit() {
@@ -409,33 +411,34 @@
     var q = zpVeld.value.trim();
     if (q !== vorigeQ) getoond = PER;
     vorigeQ = q;
+    zpTel.classList.remove('is-wacht');   /* plaats die de html vrijhield voor de teller (?q= in het adres) */
     var C = window.CATALOG;
     try { history.replaceState(null, '', location.pathname + (q ? '?q=' + encodeURIComponent(q) : '') + location.hash); } catch (e) { /* file:// */ }
     if (q.length < 2) {
       zpTel.textContent = '';
       zp.innerHTML = '<div class="zp__links"><div><h2>Afdelingen</h2><ul>' + C.categories.map(function (c) {
-        return '<li><a class="tlink" href="' + R + c.url + '">' + esc(c.name) + '</a> <span class="zres__n">' + c.count + '</span></li>'; }).join('') + '</ul></div>' +
+        return '<li><a class="tlink" href="' + TS.url(c.url) + '">' + esc(c.name) + '</a> <span class="zres__n">' + c.count + '</span></li>'; }).join('') + '</ul></div>' +
         '<div><h2>Merken</h2><ul>' + C.brands.map(function (b) {
-        return '<li><a class="tlink" href="' + R + b.url + '">' + esc(b.name) + '</a> <span class="zres__n">' + b.count + '</span></li>'; }).join('') + '</ul></div>' +
+        return '<li><a class="tlink" href="' + TS.url(b.url) + '">' + esc(b.name) + '</a> <span class="zres__n">' + b.count + '</span></li>'; }).join('') + '</ul></div>' +
         '<div><h2>Showroom</h2><ul>' + C.special.map(function (s) {
-        return '<li><a class="tlink" href="' + R + s.url + '">' + esc(s.name) + '</a> <span class="zres__n">' + s.count + '</span></li>'; }).join('') +
-        '<li><a class="tlink" href="' + R + 'slaapwijzer.html">De slaapwijzer</a></li></ul></div></div>';
+        return '<li><a class="tlink" href="' + TS.url(s.url) + '">' + esc(s.name) + '</a> <span class="zres__n">' + s.count + '</span></li>'; }).join('') +
+        '<li><a class="tlink" href="' + TS.url('slaapwijzer.html') + '">De slaapwijzer</a></li></ul></div></div>';
       return;
     }
     var r = zoekAlles(q), n = r.producten.length;
     zpTel.textContent = r.zonder ? zonderTekst(r) : n ? aantal(n, 'resultaat', 'resultaten') + ' voor ‘' + q + '’' : '';
     var links = '';
     function blok(kop, lijst, f) { return lijst.length ? '<div><h2>' + kop + '</h2><ul>' + lijst.map(f).join('') + '</ul></div>' : ''; }
-    links += blok('Afdelingen', r.afdelingen, function (c) { return '<li><a class="tlink" href="' + R + c.url + '">' + esc(c.name) + '</a> <span class="zres__n">' + c.count + '</span></li>'; });
-    links += blok('Merken', r.merken, function (b) { return '<li><a class="tlink" href="' + R + b.url + '">' + esc(b.name) + '</a> <span class="zres__n">' + b.count + '</span></li>'; });
-    links += blok('Advies', r.advies, function (a) { return '<li><a class="tlink" href="' + R + a.url + '">' + esc(a.title) + '</a></li>'; });
-    links += blok('Pagina\'s', r.paginas, function (x) { return '<li><a class="tlink" href="' + R + x.url + '">' + esc(x.title) + '</a></li>'; });
+    links += blok('Afdelingen', r.afdelingen, function (c) { return '<li><a class="tlink" href="' + TS.url(c.url) + '">' + esc(c.name) + '</a> <span class="zres__n">' + c.count + '</span></li>'; });
+    links += blok('Merken', r.merken, function (b) { return '<li><a class="tlink" href="' + TS.url(b.url) + '">' + esc(b.name) + '</a> <span class="zres__n">' + b.count + '</span></li>'; });
+    links += blok('Advies', r.advies, function (a) { return '<li><a class="tlink" href="' + TS.url(a.url) + '">' + esc(a.title) + '</a></li>'; });
+    links += blok('Pagina\'s', r.paginas, function (x) { return '<li><a class="tlink" href="' + TS.url(x.url) + '">' + esc(x.title) + '</a></li>'; });
     if (!n) {
       zp.innerHTML = '<div class="zp__leeg"><p class="lead">' + (links ? 'Geen producten' : 'Niets gevonden') + ' voor ‘' + esc(q) + '’.</p>' +
         '<p>' + (links ? 'Kijk hieronder, of vraag het ons: ' : 'Probeer een ander woord, of vraag het ons: ') +
         '<a href="tel:' + esc(window.SITE ? window.SITE.phoneLink : '+3211759343') + '">' + esc(window.SITE ? window.SITE.phone : '011 75 93 43') + '</a>.</p></div>' +
         (links ? '<div class="zp__links">' + links + '</div>' : '<div class="zp__links"><div><h2>Afdelingen</h2><ul>' + C.categories.map(function (c) {
-          return '<li><a class="tlink" href="' + R + c.url + '">' + esc(c.name) + '</a></li>'; }).join('') + '</ul></div></div>');
+          return '<li><a class="tlink" href="' + TS.url(c.url) + '">' + esc(c.name) + '</a></li>'; }).join('') + '</ul></div></div>');
       return;
     }
     var kaarten = r.producten.slice(0, getoond).map(function (p) { return TS.kaart(p, { sizes: '(min-width: 1280px) 23vw, (min-width: 768px) 31vw, 47vw' }); }).join('');

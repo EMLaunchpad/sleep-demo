@@ -100,7 +100,9 @@
     window.CATALOG.brands.forEach(function (b) { merkNaam[b.slug] = b.name; });
     prijzen = prijsLijst(items);
     heeftPromo = items.some(function (x) { return x.p.promo || x.p.showroom || x.p.stockverkoop || x.p.onSale; });
-    heeftWeg = items.some(function (x) { return x.p.status !== 'beschikbaar'; });
+    /* "Beschikbaar" alleen als het iets uitmaakt: er is iets weg en iets te koop (niet bij een afdeling die helemaal
+       uitverkocht is, zoals Badtextiel op 12/12/2026: dat gaf 0 producten) */
+    heeftWeg = items.some(function (x) { return x.p.status !== 'beschikbaar'; }) && items.some(function (x) { return x.p.status === 'beschikbaar'; });
     GROEPEN = [
       { k: 'merk', t: 'Merk', aan: soort !== 'merk' && Object.keys(merken).length > 1 },
       { k: 'prijs', t: 'Prijs', aan: prijzen.length > 3 && prijzen[0] !== prijzen[prijzen.length - 1] },
@@ -228,6 +230,13 @@
   /* composedPath(): de knop waarop geklikt is, kan intussen opnieuw getekend zijn */
   document.addEventListener('click', function (e) { if (openPop && e.composedPath().indexOf($('#fpop-' + openPop).parentNode) === -1) popSluit(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && openPop) popSluit(true); });
+  /* met Tab uit het venster (en zijn knop): dicht. relatedTarget null = er is opnieuw getekend (bodies()) of er is buiten
+     de pagina geklikt: dan niet sluiten, de focus komt terug of de klik-handler hierboven beslist. */
+  vak.addEventListener('focusout', function (e) {
+    if (!openPop || !e.relatedTarget) return;
+    var p = $('#fpop-' + openPop);
+    if (p && !p.parentNode.contains(e.relatedTarget)) popSluit();
+  });
 
   var opener = null, sluitKlok = null;
   function paneelOpen(e) {
@@ -330,7 +339,8 @@
     if (redactie) { redactie.hidden = passend.length < 8; if (passend.length <= 5) rij.push(redactie); }
     /* alleen verplaatsen als de volgorde verandert. Een kaart met de focus krijgt die daarna terug; blur() vooraf, anders
        verspringt de pagina terwijl de kaart even weg is */
-    if (rij.some(function (el, i) { return raster.children[i] !== el; })) {
+    var kop = raster.firstElementChild && raster.firstElementChild.tagName === 'H2' ? 1 : 0;   /* de verborgen h2 blijft vooraan */
+    if (rij.some(function (el, i) { return raster.children[i + kop] !== el; })) {
       var focus = raster.contains(document.activeElement) && document.activeElement;
       if (focus) focus.blur();
       raster.append.apply(raster, rij);

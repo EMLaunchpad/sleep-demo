@@ -7,7 +7,7 @@
   var form = document.querySelector('[data-kassa]');
   if (!TS || !form) return;
   var $ = TS.$, $$ = TS.$$, esc = TS.esc, doc = document, R = TS.root || '';
-  var LEV = TS.levering || { gratisVanaf: 70, minKost: 7.95 };
+  var LEV = TS.levering || { gratisVanaf: parseFloat(doc.body.dataset.gratisVanaf) || 70, minKost: parseFloat(doc.body.dataset.verzendkost) || 7.95 };   /* mand.js zet TS.levering uit <body data-...> (inhoud.py) */
   var stappen = $$('[data-stap]', form);
   var voortgang = $('[data-voortgang]'), tel = $('[data-stap-tel]');
   var ovVak = $('[data-ov-vak]'), ov = $('[data-ov]'), ovKnop = $('[data-ov-knop]');
@@ -68,7 +68,7 @@
         '<h2 class="kassa__shopify-kop">Je winkelmand</h2>' + regels(items) +
         '<p class="msom"><span class="msom__label">Subtotaal</span><span class="msom__bedrag">' + TS.prijs(TS.mand.subtotal()) + '</span></p>' +
         '<p class="kassa__shopify-knoppen"><a class="knop knop--vol" href="' + esc(link) + '">Verder naar de kassa</a> ' +
-        '<a class="tlink" href="' + R + 'winkelmand.html">Terug naar je winkelmand</a></p>' +
+        '<a class="tlink" href="' + TS.url('winkelmand.html') + '">Terug naar je winkelmand</a></p>' +
         '<p class="kassa__betaal">In de kassa vul je je gegevens in, kies je hoe je je bestelling ontvangt en betaal je.</p>';
     });
   }

@@ -56,6 +56,19 @@
   }
   L.verschil = verschil;
 
+  /* ---------------------------------------------------------------- correctielaag (_bron/correcties.py, 12/12/2026)
+     Dezelfde verbeteringen als corrigeer() in bouw.py, uit assets/js/correcties.js (door site.js geladen met de bronnen).
+     Regel = [zoek, vervang, 1 = reguliere expressie]. Eerst de algemene regels, dan die van de Shopify-handle. */
+  function KOR() { return window.CORRECTIES || { a: [], p: {}, t: [] }; }
+  function corrigeer(s, regels) {
+    (regels || []).forEach(function (r) {
+      s = r[2] ? s.replace(new RegExp(r[0], 'g'), function () { return r[1]; }) : s.split(r[0]).join(r[1]);
+    });
+    return s;
+  }
+  function corrBeschr(b, h) { return corrigeer(corrigeer(String(b || ''), KOR().a), KOR().p[h]); }
+  L.corrBeschr = corrBeschr;
+
   /* ---------------------------------------------------------------- namen (zoals clean_title, naam_delen, namen_set) */
   function schoonTitel(t) {
     var s = String(t || '');
@@ -69,6 +82,7 @@
     s = streep(s);
     s = s.replace(/\s+-\s+-\s+/g, ' - ');
     s = s.replace(/\s+/g, ' ').replace(/^[\s-]+|[\s-]+$/g, '');
+    s = corrigeer(s, KOR().t);   /* "2Sleep" wordt "2-Sleep" (TITEL in _bron/correcties.py) */
     return s || String(t || '').trim();   /* blijft er niets over ("VERKOCHT"), dan de titel uit Shopify */
   }
   function merkVan(p) {
@@ -88,8 +102,9 @@
     t = t.replace(/^[- ]+/, '').trim();
     var k = t.indexOf(' - ');
     var kop = (k > -1 ? t.slice(0, k) : t).trim(), steun = k > -1 ? t.slice(k + 3).trim() : '';
-    if (kop && kop.charAt(0) !== kop.charAt(0).toUpperCase()) kop = hoofd(kop);
-    return [kop, steun];
+    var klein = !!kop && kop.charAt(0) !== kop.charAt(0).toUpperCase();
+    if (klein) kop = hoofd(kop);
+    return [kop, steun, klein];
   }
   function kopInkorten(kop, steun) {
     var delen = [], MAX = 36, mm;
@@ -132,14 +147,67 @@
     }
     return [kop, steun, kaart];
   }
+  /* kaartnaam: "Myoko - Dekbedovertrek - Satijn - Zand" wordt "Myoko dekbedovertrek, satijn, zand" (naam_met_steun() in bouw.py) */
+  function naamMetSteun(kop, steun) {
+    if (!steun) return kop;
+    function klein(x) { return /[\d%]/.test(x) ? x : x.replace(/(^|\/)([A-ZÀ-Ý])(?=[a-zà-ÿ])/g, function (a, b, c) { return b + c.toLowerCase(); }); }
+    var delen = steun.split(' - ').map(function (x) { return x.trim(); }).filter(Boolean), eerste = delen[0];
+    var uit = /^(dekbedovertrek|kussensloop|hoeslaken|dekbed|kussen|matras|topper)\b/i.test(eerste) && !/(dekbedovertrek|kussensloop|hoeslaken|dekbed|kussen|matras|topper)/i.test(kop)
+      ? kop + ' ' + eerste.charAt(0).toLowerCase() + eerste.slice(1) : kop + ', ' + klein(eerste);
+    return uit + delen.slice(1).map(function (x) { return ', ' + klein(x); }).join('');
+  }
   /* {kop, steun, naam} uit de titel (de titel van het eerste bronproduct, opgeschoond) */
   function namen(titel, merk, showroom, stock) {
     var d = naamDelen(titel, merk);
     var s = namenSet(titel, merk, showroom, stock);
-    if (s) return { kop: s[0], steun: s[1], naam: s[2] };
-    var naam = d[0] + (d[1] ? ' - ' + d[1] : '');
+    if (s) return { kop: s[0], steun: s[1], naam: s[2], klein: false };
+    var naam = naamMetSteun(d[0], d[1]);
     var k = kopInkorten(d[0], d[1]);
-    return { kop: k[0], steun: k[1], naam: naam };
+    return { kop: k[0], steun: k[1], naam: naam, klein: d[2] };
+  }
+
+  /* ---------------------------------------------------------------- namen voor zoekmachines (12/12/2026): zoals h1_merk(),
+     seo_naam() en _titel_kandidaten()/titel_uit() in bouw.py, pas ze samen aan. De bouw maakt titels ook uniek, de live laag niet. */
+  var SOORT = { 'boxsprings': ['boxspring', /boxspring|\bbed\b|waterbed/i], 'luxe-boxsprings': ['boxspring', /boxspring|\bbed\b/i],
+    'matrassen': ['matras', /matras/i], 'toppers': ['topper', /topper/i], 'waterbedden': ['waterbed', /waterbed/i],
+    'kussens': ['kussen', /kussen|sloop|steun/i], 'dekbedden': ['dekbed', /dekbed|deken/i], 'dekbedovertrekken': ['dekbedovertrek', /overtrek/i],
+    'hoeslakens': ['hoeslaken', /hoeslaken/i], 'matrasbeschermers': ['matrasbeschermer', /beschermer|molton|onderlegger/i],
+    'verzorging': ['wasparfum', /wasparfum|wasmiddel|spray/i] };
+  function heeftMerk(merk, t) {
+    return (MERK_VARIANTEN[merk] || [merk]).some(function (v) { return new RegExp('(^|[^\\p{L}\\p{N}_])' + reEsc(v) + '(?![\\p{L}\\p{N}_])', 'iu').test(t); });
+  }
+  function h1Merk(merk, kop) { return !merk || merk === '2-Sleep' || heeftMerk(merk, kop) ? '' : merk; }
+  function soortVan(cat, kop, steun) {
+    var s = SOORT[cat];
+    if (!s || s[1].test(kop)) return '';
+    var eerste = String(steun || '').split(/\s+/)[0] || '';
+    return s[1].test(eerste) ? eerste.toLowerCase() : s[0];
+  }
+  /* de kop na het merk: klein als hij in Shopify klein begon ("Dauny kussen Capa Millet"), zoals kop_na_merk() in bouw.py */
+  function naMerk(kop, klein) { return klein && /^[A-ZÀ-Ý][^A-ZÀ-Ý]/.test(kop) ? kop.charAt(0).toLowerCase() + kop.slice(1) : kop; }
+  function seoNaam(merk, cat, kop, steun, klein) {
+    var soort = soortVan(cat, kop, steun), mk = h1Merk(merk, kop), mm = soort ? /\s(\d{2,3}\/\d{3}\s?cm)$/.exec(kop) : null;
+    if (mm) { kop = kop.slice(0, mm.index) + ' ' + soort + ' ' + mm[1]; soort = ''; }
+    return [mk, mk ? naMerk(kop, klein) : kop, soort].filter(Boolean).join(' ');
+  }
+  function seoTitel(merk, cat, kop, steun, showroom, stock, klein) {
+    var basis = seoNaam(merk, cat, kop, steun, klein), extra = showroom ? ['showroommodel'] : (stock ? ['stockverkoop'] : []);
+    var mm = /\d{2,3}\/\d{3} cm/.exec(steun || '');
+    if (mm && basis.indexOf(mm[0]) === -1) extra.push(mm[0]);
+    var kand = (extra.length ? [basis + ', ' + extra.join(' ')] : []).concat(extra.length > 1 ? [basis + ', ' + extra[0]] : [], [basis]);
+    var mk0 = h1Merk(merk, kop), zonder = [mk0, mk0 ? naMerk(kop, klein) : kop].filter(Boolean).join(' ');
+    if (zonder !== basis) kand.push(zonder);
+    var staart = [' · 2-Sleep Heers', ' · 2-Sleep'];
+    for (var j = 0; j < kand.length; j++) for (var i = 0; i < staart.length; i++) if (kand[j].length + staart[i].length <= 60) return kand[j] + staart[i];
+    var l = kand[kand.length - 1];
+    return l.length <= 60 ? l : l + ' · 2-Sleep';
+  }
+  /* h1 van een productpagina: het merk in de kop zelf (zoals product() in bouw_paginas.py), langer dan 34 tekens = pd__h1--lang */
+  function h1Html(merk, kop, klein) { var mk = h1Merk(merk, kop); return (mk ? '<span class="pd__merk">' + esc(mk) + '</span> ' + esc(naMerk(kop, klein)) : esc(kop)); }
+  function h1Lang(merk, kop) { return (h1Merk(merk, kop) + ' ' + kop).trim().length > 34; }
+  /* linktekst naar een afdeling (alle_tekst() in bouw_paginas.py) */
+  function alleTekst(naam) {
+    return { 'Meubilair': 'Al het meubilair', 'Divers': 'Alles uit Divers', 'Wasparfum & verzorging': 'Alle wasparfum en verzorging' }[naam] || 'Alle ' + String(naam).toLowerCase();
   }
 
   /* ---------------------------------------------------------------- afdelingen (zoals categories_for, zonder de collecties) */
@@ -246,6 +314,9 @@
         .filter(function (b) { return b[0] === 'ul' ? b[1].length : weg.indexOf(b[1]) === -1; });
     }
     if (bl.length && bl[0][0] === 'h3' && titels.some(function (t) { return gelijkend(bl[0][1].replace(/<[^>]+>/g, ''), t); })) bl = bl.slice(1);
+    var ei = -1;
+    bl.some(function (b, i) { if (b[0] === 'p' && eigenRegel(b[1], titels[0])) { ei = i; return true; } return false; });
+    if (ei > 0) bl.unshift(bl.splice(ei, 1)[0]);
     var h = bl.map(function (b) {
       if (b[0] === 'ul') return '<ul>' + b[1].map(function (i) { return '<li>' + zinsvorm(i) + '</li>'; }).join('') + '</ul>';
       if (b[0] === 'h3') { var x = b[1]; if (x.toUpperCase() === x) x = hoofd(x.toLowerCase()); return '<h3>' + x + '</h3>'; }
@@ -263,7 +334,8 @@
     function regels(r) { return [].concat.apply([], blokken(r).filter(function (b) { return b[0] !== 'h3'; }).map(function (b) { return b[1]; })); }
     var andere = [], waarden = [];
     leden.forEach(function (l) {
-      if ((l.p.b || '') !== raw) { andere.push(regels(l.p.b)); return; }
+      var b = corrBeschr(l.p.b, l.p.h);
+      if (b !== raw) { andere.push(regels(b)); return; }
       /* de uitvoering waarvan de beschrijving komt: de keuzes die bij haar vastliggen */
       Object.keys(l.vals).forEach(function (k) { waarden.push(l.vals[k]); });
       (l.p.vs.length ? l.p.vs[0][1] : []).forEach(function (w, i) {
@@ -279,7 +351,21 @@
       return t.length <= 60 && noemt.test(t) && andere.some(function (a) { return a.indexOf(r) === -1; });
     });
   }
-  function tekstVan(raw) { return blokken(raw).map(function (b) { return b[0] === 'ul' ? b[1].join(' ') : b[1]; }).join(' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); }
+  /* tekst van de beschrijving met een punt achter elk blok, zodat een tussenkop niet tegen de zin erna plakt (tekst_zinnen() in bouw.py) */
+  function metPunt(t) { t = String(t).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); return !t || /[.!?…]$/.test(t) ? t : t.replace(/[:;,]$/, '') + '.'; }
+  function tekstVan(raw) { return blokken(raw).map(function (b) { return b[0] === 'ul' ? b[1].map(metPunt).join(' ') : metPunt(b[1]); }).join(' ').replace(/\s+/g, ' ').trim(); }
+  function kortZin(t, n) {
+    if (t.length <= n) return t;
+    var eind = 0, re = /[.!?](?=\s)/g, m;
+    while ((m = re.exec(t.slice(0, n + 1)))) eind = m.index + 1;
+    return eind >= 100 ? t.slice(0, eind).trim() : t.slice(0, t.lastIndexOf(' ', n - 1)).replace(/[,.;:]+$/, '') + '…';
+  }
+  /* alinea die met de naam van dit product begint ("Agata: bloemenparfum, ..."): vooraan (eigen_regel() in bouw_paginas.py) */
+  function eigenRegel(blok, titel) {
+    var m = /^\s*['‘’]?([^:<>'‘’]{1,30}?)['‘’]?\s*:/.exec(String(blok).replace(/<[^>]+>/g, ''));
+    var t = String(titel || '').replace(/['‘’"]/g, '').trim().toLowerCase(), n = m ? m[1].trim().toLowerCase() : '';
+    return !!n && t.length > n.length && t.slice(-n.length) === n;
+  }
 
   /* belooft de beschrijving van een bed gratis levering? Zelfde regels als gratis_levering() in bouw_paginas.py, pas ze samen aan */
   function gratisLev(raw) {
@@ -315,7 +401,9 @@
   function maatSleutel(v) { var n = String(v).match(/\d+/g); return n ? n.map(Number) : null; }
   function beeldInfo(im) {
     var w = im[2] || 1000, h = im[3] || w, groot = Math.min(w, 1400), klein = Math.min(w, 600);
+    /* mid: tussenmaat van 900 px (zoals midden() in bouw.py), voor kaart en galerij op een retinascherm */
     return { src: cdn(im[1], groot), thumb: cdn(im[1], klein), mini: cdn(im[1], 160), staal: cdn(im[1], 96),
+      mid: groot >= 1100 ? cdn(im[1], 900) : null, mw: groot >= 1100 ? 900 : null,
       w: groot, h: Math.round(h * groot / w), tw: klein, th: Math.round(h * klein / w), bg: 'white', klein: w < 600, key: S.kaal(im[1]) };
   }
   /* label op de kaart en de productpagina (zoals label() in bouw.py) */
@@ -404,7 +492,7 @@
     for (var i = 0; i < beelden.length; i++) if (i !== kaart && beelden[i].key !== (beelden[kaart] || {}).key) { hover = i; break; }
     /* beschrijving: de meest voorkomende */
     var tel = {}, best = '', bestN = 0;
-    leden.forEach(function (l) { var d = l.p.b || ''; tel[d] = (tel[d] || 0) + 1; if (tel[d] > bestN) { bestN = tel[d]; best = d; } });
+    leden.forEach(function (l) { var d = corrBeschr(l.p.b, l.p.h); tel[d] = (tel[d] || 0) + 1; if (tel[d] > bestN) { bestN = tel[d]; best = d; } });
     var goedkoop = geprijsd.slice().sort(function (a, b) { return a.price - b.price; })[0];
     var m = {
       titel: titel, merk: merk, merken: merken, cats: cats, cat: cats[0], beelden: beelden, kaart: kaart, hover: hover,
@@ -416,7 +504,7 @@
       tags: [].concat.apply([], leden.map(function (l) { return l.p.tg; })), publishedAt: (leden.map(function (l) { return l.p.pa; }).sort()[0] || '').slice(0, 10),
       bronnen: leden.map(function (l) { return l.p.h; })
     };
-    if (titel) { var nm = namen(titel, merk, showroom, stock); m.kop = nm.kop; m.steun = nm.steun; m.naam = nm.naam; }
+    if (titel) { var nm = namen(titel, merk, showroom, stock); m.kop = nm.kop; m.steun = nm.steun; m.naam = nm.naam; m.klein = nm.klein; }
     m.label = label(m);
     m.isBed = BEDDEN.indexOf(m.cat) > -1 && (m.priceMin || 0) >= 300;
     m.gratisLev = m.isBed ? gratisLev(best) : '';
@@ -523,6 +611,7 @@
   function kaartBeeld(b, metMini) {
     if (!b) return null;
     var d = { src: b.src, thumb: b.thumb, w: b.tw, h: b.th, lw: b.w, bg: 'white' };
+    if (b.mid) { d.mid = b.mid; d.mw = b.mw; }
     if (metMini) d.mini = b.mini;
     if (b.klein) { d.small = true; d.nw = b.w; d.nh = b.h; }
     return d;
@@ -640,7 +729,7 @@
     var nu = {};
     C.categories.concat(C.brands).concat(C.special).forEach(function (x) { nu[x.slug] = { n: x.count, p: x.priceMin }; });
     $$('a[href*="collectie/"]').forEach(function (a) {
-      var m = /collectie\/([^/?#]+)\.html/.exec(a.getAttribute('href') || '');
+      var m = /collectie\/([^/?#.]+)(?:\.html)?(?:[?#]|$)/.exec(a.getAttribute('href') || '');   /* met of zonder .html (live) */
       if (!m || !nu[m[1]] || !BUILD.tel[m[1]]) return;
       var s = m[1], n = nu[s].n, oudN = BUILD.tel[s].n;
       if (n !== oudN) {
@@ -687,7 +776,7 @@
   /* home: de lijst Showroommodellen. Zoals in de bouw staat er alleen wat nog te koop is, met de prijs van nu. */
   function prijslijst() {
     $$('.pl__rij').forEach(function (a) {
-      var p = TS.product(/([^/]+)\.html$/.exec(a.getAttribute('href'))[1]), groep = a.closest('.pl__groep');
+      var p = TS.product(/([^/?#.]+)(?:\.html)?$/.exec(a.getAttribute('href'))[1]), groep = a.closest('.pl__groep');
       if (!p || p.status !== 'beschikbaar') {
         a.parentNode.remove();
         if (!$('li', groep)) groep.remove();
@@ -747,11 +836,11 @@
         info.type = 'maat2'; info.bxl = {};
         vals.forEach(function (v, i) { info.bxl[v] = bl[i]; });
         var br = Object.keys(b0).map(Number).sort(function (a, b) { return a - b; }), le = Object.keys(l0).map(Number).sort(function (a, b) { return a - b; });
-        var hulp = m.cat === 'dekbedden' ? '<a class="optie__hulp tlink" href="' + R + 'advies/dekbed-maat.html">Hoe groot moet een dekbed zijn?</a>' : '';
+        var hulp = m.cat === 'dekbedden' ? '<a class="optie__hulp tlink" href="' + TS.url('advies/dekbed-maat.html') + '">Hoe groot moet een dekbed zijn?</a>' : '';
         out.push('<fieldset class="optie" data-optie="' + oi + '" data-deel="b"><legend class="optie__label">Breedte <span class="optie__gekozen" data-gekozen></span></legend>' + hulp +
-          '<div class="knoppen">' + br.map(function (b) { return '<input class="vh-input" type="radio" name="o' + oi + 'b" id="o' + oi + 'b' + b + '" value="' + b + '"><label class="kn" for="o' + oi + 'b' + b + '">' + b + '</label>'; }).join('') + '</div></fieldset>');
+          '<div class="knoppen">' + br.map(function (b) { return '<input class="vh-input" type="radio" name="o' + oi + 'b" id="o' + oi + 'b' + b + '" value="' + b + '"><label class="kn" for="o' + oi + 'b' + b + '">' + b + '<span class="vh"> cm</span></label>'; }).join('') + '</div></fieldset>');
         out.push('<fieldset class="optie" data-optie="' + oi + '" data-deel="l"><legend class="optie__label">Lengte <span class="optie__gekozen" data-gekozen></span></legend>' +
-          '<div class="knoppen">' + le.map(function (l) { return '<input class="vh-input" type="radio" name="o' + oi + 'l" id="o' + oi + 'l' + l + '" value="' + l + '"><label class="kn" for="o' + oi + 'l' + l + '">' + l + '</label>'; }).join('') +
+          '<div class="knoppen">' + le.map(function (l) { return '<input class="vh-input" type="radio" name="o' + oi + 'l" id="o' + oi + 'l' + l + '" value="' + l + '"><label class="kn" for="o' + oi + 'l' + l + '">' + l + '<span class="vh"> cm</span></label>'; }).join('') +
           '</div><p class="optie__uitleg vh" id="o' + oi + 'uitleg">Niet elke combinatie van breedte en lengte bestaat; die knoppen zijn uitgeschakeld.</p></fieldset>');
       } else if (o.name === 'Kleur') {
         info.type = 'kleur';
@@ -790,12 +879,17 @@
       if (g > -1) { volg.splice(volg.indexOf(g), 1); volg.unshift(g); }
     }
     var n = b.length, ar = 1.0;
+    /* alt: naam zoals op de site + kleur van die foto; dezelfde alt een tweede keer krijgt ", foto N" (galerij_alt() in bouw_paginas.py) */
+    var kleurVan = {}, gezien = {};
+    Object.keys(m.kleurBeeld || {}).forEach(function (k) { if (kleurVan[m.kleurBeeld[k]] == null) kleurVan[m.kleurBeeld[k]] = k; });
     var dias = volg.map(function (i, k) {
       var x = b[i];
       var cls = 'dia dia--wit' + (x.klein ? ' dia--klein' : '');
       var stijl = x.klein ? ' style="--nw:' + x.w + 'px;--nh:' + x.h + 'px"' : '';
-      var ss = x.w > x.tw ? ' srcset="' + esc(x.thumb) + ' ' + x.tw + 'w, ' + esc(x.src) + ' ' + x.w + 'w" sizes="(min-width: 1024px) 55vw, 100vw"' : '';
-      var alt = merk + ' ' + kop + ', foto ' + (k + 1) + ' van ' + n;
+      var ss = x.w > x.tw ? ' srcset="' + esc(x.thumb) + ' ' + x.tw + 'w, ' + (x.mid ? esc(x.mid) + ' ' + x.mw + 'w, ' : '') + esc(x.src) + ' ' + x.w + 'w" sizes="(min-width: 1024px) 55vw, 100vw"' : '';
+      var alt = merk + ' ' + kop + (kleurVan[i] != null ? ', kleur ' + kleurVan[i] : '');
+      if (gezien[alt]) alt += ', foto ' + (k + 1);
+      gezien[alt] = 1;
       return '<li class="' + cls + '" data-i="' + i + '"' + stijl + '><button class="dia__knop" type="button" data-zoom="' + k + '" aria-label="Vergroot foto ' + (k + 1) + ' van ' + n + '">' +
         '<img src="' + esc(x.w <= x.tw ? x.thumb : x.src) + '"' + ss + ' width="' + x.w + '" height="' + x.h + '" alt="' + esc(alt) + '"' + (k ? ' loading="lazy"' : ' fetchpriority="high"') + ' decoding="async"></button></li>';
     });
@@ -839,7 +933,7 @@
   }
   function nietTeKoop(status) {
     return '<p class="koop__weg">' + (status === 'verkocht' ? 'Dit model is verkocht.' : 'Dit product is momenteel uitverkocht.') + '</p>' +
-      '<p><a class="knop knop--vol" href="' + R + 'bezoek.html#contact">Vraag naar een alternatief</a></p>';
+      '<p><a class="knop knop--vol" href="' + TS.url('bezoek.html') + '#contact">Vraag naar een alternatief</a></p>';
   }
   function koopBalk(m) {
     return '<div class="koopbalk" data-koopbalk aria-hidden="true"><p class="koopbalk__prijs prijs" data-balk-prijs>' + prijsBlok(m) + '</p>' +
@@ -848,10 +942,10 @@
   /* vaste stukken uit product/index.html (<template data-pd="...">), gemaakt door de bouw: adres en levering op één plaats */
   function stuk(naam) { var t = $('template[data-pd="' + naam + '"]'); return t ? t.innerHTML : ''; }
 
-  function rij(titel, lijst, id, url) {
+  function rij(titel, lijst, id, url, linktekst) {
     if (!lijst.length) return '';
     return '<section class="rij" aria-labelledby="' + id + '" data-rij><div class="rij__kop"><h2 id="' + id + '">' + esc(titel) + '</h2>' +
-      '<a class="tlink" href="' + R + url + '">Bekijk alles</a><span class="rij__pijlen"><button type="button" data-rij-vorig aria-label="Vorige producten">' + TS.icoon('pijl-links') + '</button>' +
+      '<a class="tlink" href="' + TS.url(url) + '">' + esc(linktekst) + '</a><span class="rij__pijlen"><button type="button" data-rij-vorig aria-label="Vorige producten">' + TS.icoon('pijl-links') + '</button>' +
       '<button type="button" data-rij-volg aria-label="Volgende producten">' + TS.icoon('pijl') + '</button></span></div>' +
       '<ul class="rij__spoor" data-rij-spoor>' + lijst.map(function (p) { return '<li>' + TS.kaart(p, { sizes: '(min-width: 1024px) 21vw, 62vw' }) + '</li>'; }).join('') + '</ul></section>';
   }
@@ -868,11 +962,18 @@
   }
 
   /* ---------------------------------------------------------------- gebouwde productpagina bijwerken */
+  /* product weg uit Shopify: noindex, zodat Google de pagina niet als lege pagina (soft 404) bewaart tot de volgende bouw */
+  function geenIndex() {
+    var m = $('meta[name="robots"]');
+    if (m && !/noindex/.test(m.getAttribute('content') || '')) m.setAttribute('content', 'noindex,follow');
+  }
+
   function toonWeg(api) {
     var main = api.main;
     main.setAttribute('data-weg', '');
+    geenIndex();
     var kr = $$('.kruimel a', main)[1];
-    var url = kr ? kr.getAttribute('href') : R + 'index.html#afdelingen';
+    var url = kr ? kr.getAttribute('href') : TS.url('index.html') + '#afdelingen';
     var naam = kr ? kr.textContent : 'onze afdelingen';
     var blok = $('.pd__prijsblok', main);
     var html = '<div class="pd__weg" role="status"><p class="pd__weg-kop">Dit product is niet meer beschikbaar.</p>' +
@@ -916,7 +1017,7 @@
     /* andere varianten: ook de galerij opnieuw (de beeldindexen van de varianten horen bij de nieuwe galerij) */
     if (wat.v) wat.i = true;
     var basis = BASIS();
-    var kop = ($('.pd__h1', main) || {}).textContent || P.name;
+    var h1el = $('.pd__h1', main), kop = (h1el && (h1el.getAttribute('data-kop') || h1el.textContent)) || P.name;
     var leden = live.map(function (x) { return { p: x, vals: (basis.ov || {})[x.h] || {} }; });
     var m = model(leden, { titel: wat.t ? null : '-', merk: P.brand });
     koopStaat(api, m);
@@ -926,12 +1027,12 @@
     if (wat.t) {
       var nm = namen(schoonTitel(live[0].t), P.brand, m.showroom, m.stockverkoop);
       var h1 = $('.pd__h1', main);
-      if (h1) { h1.textContent = nm.kop; h1.classList.toggle('pd__h1--lang', nm.kop.length > 30); }
+      if (h1) { h1.innerHTML = h1Html(P.brand, nm.kop, nm.klein); h1.setAttribute('data-kop', nm.kop); h1.classList.toggle('pd__h1--lang', h1Lang(P.brand, nm.kop)); }
       var steun = $('.pd__steun', main);
       if (nm.steun) { if (steun) steun.textContent = nm.steun; else if (h1) h1.insertAdjacentHTML('afterend', '<p class="pd__steun">' + esc(nm.steun) + '</p>'); }
       else if (steun) steun.parentNode.removeChild(steun);
       var kr = $('.kruimel [aria-current]', main); if (kr) kr.textContent = nm.kop;
-      doc.title = doc.title.replace(kop, nm.kop);
+      doc.title = seoTitel(P.brand, P.category, nm.kop, nm.steun, m.showroom, m.stockverkoop, nm.klein);
       P.name = nm.naam; kop = nm.kop;
       gedaan.push('titel');
     }
@@ -975,9 +1076,9 @@
 
   /* ---------------------------------------------------------------- product/index.html?p=<handle in Shopify> */
   function melding(main, kop, tekst) {
-    main.innerHTML = '<div class="pd pd--melding"><div class="pd__kolom"><nav class="kruimel" aria-label="Kruimelpad"><a href="' + R + 'index.html">Home</a> / <span aria-current="page">Product</span></nav>' +
+    main.innerHTML = '<div class="pd pd--melding"><div class="pd__kolom"><nav class="kruimel" aria-label="Kruimelpad"><a href="' + TS.url('index.html') + '">Home</a> / <span aria-current="page">Product</span></nav>' +
       '<h1 class="pd__h1" tabindex="-1">' + esc(kop) + '</h1><p>' + tekst + '</p>' +
-      '<p class="pd__melding-knoppen"><a class="knop knop--vol" href="' + R + 'index.html#afdelingen">Bekijk onze afdelingen</a> <a class="tlink" href="' + R + 'zoeken.html">Zoek in de collectie</a></p></div></div>';
+      '<p class="pd__melding-knoppen"><a class="knop knop--vol" href="' + TS.url('index.html') + '#afdelingen">Bekijk onze afdelingen</a> <a class="tlink" href="' + TS.url('zoeken.html') + '">Zoek in de collectie</a></p></div></div>';
     main.removeAttribute('aria-busy');
   }
   L.dynamisch = function () {
@@ -991,7 +1092,7 @@
       /* staat het op onze site (als product of als bron van een product)? dan naar die pagina */
       var BR = BRONNEN(), eigen = BR[h] ? h : null;
       if (!eigen) Object.keys(BR).some(function (k) { if (BR[k].indexOf(h) > -1) { eigen = k; return true; } return false; });
-      if (eigen) { location.replace(R + 'product/' + encodeURIComponent(eigen) + '.html'); return 'omleiden'; }
+      if (eigen) { location.replace(TS.url('product/' + encodeURIComponent(eigen) + '.html')); return 'omleiden'; }
       return S.bron(h, !S.feedVers());
     }).then(function (x) {
       if (x === 'omleiden') return;
@@ -1014,7 +1115,7 @@
     var C = window.CATALOG;
     var handle = x.h;
     if (C && C.products.some(function (p) { return p.handle === handle && !p.shopifyHandle; })) handle = 'shopify-' + x.h;
-    var mslug = merkSlug(m.merk), merkLink = heeftPagina(mslug) ? '<a href="' + R + 'collectie/' + mslug + '.html">' + esc(m.merk) + '</a>' : esc(m.merk);
+    var mslug = merkSlug(m.merk), merkLink = heeftPagina(mslug) ? '<a href="' + TS.url('collectie/' + mslug + '.html') + '">' + esc(m.merk) + '</a>' : esc(m.merk);
     var cnaam = catNaam(m.cat), curl = 'collectie/' + m.cat + '.html';
     var g = galerij(m, m.kop, m.merk);
     var opt = optiesHtml(m, null);
@@ -1024,17 +1125,17 @@
     var koopbaar = m.status === 'beschikbaar';
     var koop = koopbaar ? koopRij(m) : nietTeKoop(m.status);
     var lab = m.label ? '<span class="pd__label">' + esc(m.label) + '</span>' : '';
-    var details = '<div><dt>Merk</dt><dd>' + merkLink + '</dd></div><div><dt>Afdeling</dt><dd><a href="' + R + curl + '">' + esc(cnaam) + '</a></dd></div>';
+    var details = '<div><dt>Merk</dt><dd>' + merkLink + '</dd></div><div><dt>Afdeling</dt><dd><a href="' + TS.url(curl) + '">' + esc(cnaam) + '</a></dd></div>';
     var extraDet = '<details class="uitklap"><summary>Details</summary><dl class="details">' + details + '</dl></details>' +
       '<details class="uitklap"><summary>Levering en retour</summary><p>' + stuk('levering' + bed) + '</p></details>' +
       (m.cat === 'kussens' && !TS.GEEN_HOOFDKUSSEN.test(x.t) ? stuk('testkussen') : '');
     var zelfde = C ? aanbevolen(C.products.filter(function (p) { return (p.categories || []).indexOf(m.cat) > -1 && p.handle !== handle; }), m.cat).slice(0, 12) : [];
     var merkL = C ? aanbevolen(C.products.filter(function (p) { return (p.brands || []).indexOf(mslug) > -1 && p.handle !== handle && zelfde.slice(0, 6).indexOf(p) === -1; })).slice(0, 12) : [];
     main.innerHTML = '<div class="pd"><div class="pd__podium">' + g.html + '</div><div class="pd__kolom">' +
-      '<nav class="kruimel" aria-label="Kruimelpad"><a href="' + R + 'index.html">Home</a> / <a href="' + R + curl + '">' + esc(cnaam) + '</a> / <span aria-current="page">' + esc(m.kop) + '</span></nav>' +
-      '<h1 class="pd__h1' + (m.kop.length > 30 ? ' pd__h1--lang' : '') + '">' + esc(m.kop) + '</h1>' +
+      '<nav class="kruimel" aria-label="Kruimelpad"><a href="' + TS.url('index.html') + '">Home</a> / <a href="' + TS.url(curl) + '">' + esc(cnaam) + '</a> / <span aria-current="page">' + esc(m.kop) + '</span></nav>' +
+      '<h1 class="pd__h1' + (h1Lang(m.merk, m.kop) ? ' pd__h1--lang' : '') + '" data-kop="' + esc(m.kop) + '">' + h1Html(m.merk, m.kop, m.klein) + '</h1>' +
       (m.steun ? '<p class="pd__steun">' + esc(m.steun) + '</p>' : '') +
-      '<p class="pd__sub">Van ' + merkLink + ', uit onze afdeling <a href="' + R + curl + '">' + esc(cnaam.toLowerCase()) + '</a>.</p>' +
+      '<p class="pd__sub">Van ' + merkLink + ', uit onze afdeling <a href="' + TS.url(curl) + '">' + esc(cnaam.toLowerCase()) + '</a>.</p>' +
       '<div class="pd__prijsblok"><p class="pd__prijs prijs" data-prijs>' + prijsBlok(m) + '</p>' + lab + '<p class="pd__btw">Prijzen incl. btw</p></div>' +
       '<form class="koop" data-koop novalidate>' + opt.html + koop +
       '<button class="tknop" type="button" data-bewaar="' + esc(handle) + '" aria-pressed="false">' + TS.icoon('hart') + '<span data-bewaar-tekst>Bewaar</span></button></form>' +
@@ -1042,17 +1143,17 @@
       stuk('service' + bed) +
       '<section class="pd__beschr" aria-labelledby="beschr-kop"><h2 id="beschr-kop" class="vh">Beschrijving</h2>' + beschrijvingHtml(m.beschrRaw, [x.t, m.titel, m.kop]) + '</section>' +
       extraDet + '</div></div>' +
-      rij('Meer uit ' + cnaam, zelfde, 'meer-cat', curl) + (heeftPagina(mslug) ? rij('Meer van ' + m.merk, merkL, 'meer-merk', 'collectie/' + mslug + '.html') : '') +
+      rij('Meer uit ' + cnaam, zelfde, 'meer-cat', curl, alleTekst(cnaam)) + (heeftPagina(mslug) ? rij('Meer van ' + m.merk, merkL, 'meer-merk', 'collectie/' + mslug + '.html', 'Alles van ' + m.merk) : '') +
       '<section class="rij" aria-labelledby="recent-kop" data-recent hidden><div class="rij__kop"><h2 id="recent-kop">Recent bekeken</h2></div><ul class="rij__spoor" data-rij-spoor></ul></section>' +
       (koopbaar ? koopBalk(m) : '');
     zetLevering(main, m);
     main.setAttribute('data-handle', handle);
     main.removeAttribute('aria-busy');
-    var titel = m.kop + (m.merk === '2-Sleep' ? '' : ' · ' + m.merk) + ' · 2-Sleep';
+    var titel = seoTitel(m.merk, m.cat, m.kop, m.steun, m.showroom, m.stockverkoop, m.klein);
     doc.title = titel;
     var md = $('meta[name="description"]');
     var tekst = tekstVan(m.beschrRaw);
-    if (md) md.setAttribute('content', tekst ? tekst.slice(0, 155) : m.merk + ' ' + m.kop + ' bij 2-Sleep in Heers.');
+    if (md) md.setAttribute('content', tekst ? kortZin(tekst, 160) : seoNaam(m.merk, m.cat, m.kop, m.steun, m.klein) + ' bij 2-Sleep in Heers.');
     var data = doc.createElement('script');
     data.type = 'application/json'; data.id = 'product-data';
     data.textContent = JSON.stringify(P);

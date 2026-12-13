@@ -91,7 +91,7 @@
     kussen: { naam: 'Een kussen', woord: ['kussen', 'kussens'], alle: ['kussen', 'kussens'], url: 'collectie/kussens.html',
       basis: function (p) { return cat(p, 'kussens') && !TS.GEEN_HOOFDKUSSEN.test(p.title); },
       vragen: ['houding', 'vulling', 'budget'],
-      noot: 'Test je kussen een week thuis met ons <a class="tlink" href="' + R + 'testslapen.html">Testkussen Programma</a>, gratis voor klanten.' },
+      noot: 'Test je kussen een week thuis met ons <a class="tlink" href="' + TS.url('testslapen.html') + '">Testkussenprogramma</a>, gratis voor klanten.' },
     dekbed: { naam: 'Een dekbed', woord: ['dekbed', 'dekbedden'], alle: ['dekbed', 'dekbedden'], url: 'collectie/dekbedden.html',
       basis: function (p) { return cat(p, 'dekbedden'); },
       vragen: ['warmte', 'dvulling', 'dmaat', 'budget'],
@@ -581,10 +581,10 @@
       (ruim ? '<p class="testlijst__ruim" role="status">' + esc(ruim) + '</p>' : '') +
       '<ol class="trijen">' + rijen + '</ol>' +
       '<p class="testlijst__noot">' + P.noot + '</p>' +
-      '<div class="testlijst__knoppen"><a class="knop knop--vol" href="' + R + 'bezoek.html">Kom ze testen in Heers</a>' +
+      '<div class="testlijst__knoppen"><a class="knop knop--vol" href="' + TS.url('bezoek.html') + '">Kom ze testen in Heers</a>' +
       '<button type="button" class="knop knop--zacht" data-w-bewaaralles>Bewaar alles</button>' +
       '<button type="button" class="tlink" data-w-opnieuw>Opnieuw</button>' +
-      '<a class="tlink" href="' + R + P.url + '">Bekijk alle ' + esc(P.alle[1]) + '</a></div></div>' +
+      '<a class="tlink" href="' + TS.url(P.url) + '">Bekijk alle ' + esc(P.alle[1]) + '</a></div></div>' +
       '<p class="wijzer__noot">' + NOOT + '</p>';
     vak.hidden = true; zij.hidden = true; res.hidden = false;
     TS.hartjes();

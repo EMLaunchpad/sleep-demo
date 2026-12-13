@@ -6,7 +6,18 @@
 @font-face { font-family: "Baskervville"; src: url("../fonts/baskervville-italic-latin.woff2") format("woff2");
   font-weight: 400 700; font-style: italic; font-display: swap; }
 @font-face { font-family: "Instrument Sans"; src: url("../fonts/instrument-sans-latin.woff2") format("woff2");
-  font-weight: 400 700; font-stretch: 75% 100%; font-style: normal; font-display: swap; }
+  font-weight: 400 700; font-style: normal; font-display: swap; }
+/* reserveletters met de maten van de webfonts (size-adjust en ascent/descent-override, berekend met fontTools op een
+   Nederlandse voorbeeldzin): zolang het webfont laadt, staat de tekst in Arial of Georgia even breed en even hoog,
+   zodat er bij de wissel niets verschuift (CLS). Geen Arial/Georgia (Android): dan de volgende in de lijst. */
+@font-face { font-family: "Instrument Sans fb"; src: local("Arial"), local("ArialMT"); font-style: normal; font-weight: 400 500;
+  size-adjust: 100.9%; ascent-override: 96.1%; descent-override: 24.8%; line-gap-override: 0%; }
+@font-face { font-family: "Instrument Sans fb"; src: local("Arial Bold"), local("Arial-BoldMT"); font-style: normal; font-weight: 600 700;
+  size-adjust: 100.9%; ascent-override: 96.1%; descent-override: 24.8%; line-gap-override: 0%; }
+@font-face { font-family: "Baskervville fb"; src: local("Georgia"); font-style: normal;
+  size-adjust: 99.8%; ascent-override: 100%; descent-override: 29.6%; line-gap-override: 0%; }
+@font-face { font-family: "Baskervville fb"; src: local("Georgia Italic"), local("Georgia-Italic"); font-style: italic;
+  size-adjust: 99.8%; ascent-override: 100%; descent-override: 29.6%; line-gap-override: 0%; }
 
 :root {
   --linen: #f6f6f0; --tile: #ebe9e1; --tile-2: #e3e0d6; --sheet: #fbfbf7; --creme: #eeefd4; --creme-2: #e2e3c6;
@@ -16,9 +27,10 @@
   --scrim: rgb(12 13 13 / .45);
   --shadow-float: 0 18px 48px rgb(12 13 13 / .16), 0 2px 6px rgb(12 13 13 / .08);
 
-  --font-display: "Baskervville", "Libre Baskerville", Georgia, "Times New Roman", serif;
-  --font-text: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Baskervville", "Baskervville fb", "Libre Baskerville", Georgia, "Times New Roman", serif;
+  --font-text: "Instrument Sans", "Instrument Sans fb", "Helvetica Neue", Arial, sans-serif;
   --step-small: clamp(0.8125rem, 0.79rem + 0.1vw, 0.875rem);
+  --step-lees: clamp(0.875rem, 0.85rem + 0.1vw, 0.9375rem);   /* lopende tekst in kleine letter: minstens 14px (mobile-a11y-08) */
   --step-body: clamp(1rem, 0.96rem + 0.2vw, 1.125rem);
   --step-lead: clamp(1.25rem, 1.12rem + 0.55vw, 1.5rem);
   --step-head: clamp(1.875rem, 1.2rem + 2.6vw, 3.5rem);
@@ -43,6 +55,9 @@
 /* ------------------------------------------------------------------ basis */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: calc(var(--kop-h) + 16px); }
+/* focus nooit achter een vaste laag (WCAG 2.4.11): site.js (vasteLagen) zet --boven/--onder op de echte hoogte van de
+   cookiebanner en de koopbalk als die in beeld staan; scrollen naar een element (Tab, #anker) houdt daar rekening mee */
+html { scroll-padding-top: max(calc(var(--kop-h) + 16px), var(--boven, 0px)); scroll-padding-bottom: var(--onder, 0px); }
 body { margin: 0; background: var(--linen); color: var(--ink); font-family: var(--font-text); font-size: var(--step-body);
   line-height: 1.55; font-weight: 400; overflow-x: clip; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 img { display: block; max-width: 100%; height: auto; }
@@ -202,6 +217,8 @@ strong { font-weight: 600; }
 .gsm__voet p { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .gsm__voet a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .gsm__voet .knop { margin-top: 4px; }
+/* laag scherm (gsm liggend): de voet staat niet vast onderaan maar schuift mee onder de menupunten (mobile-a11y-09) */
+@media (max-height: 500px) { .gsm { grid-template-rows: auto auto auto; overflow-y: auto; overscroll-behavior: contain; } .gsm__body { overflow: visible; } }
 .is-gsm-open { overflow: hidden; }
 
 /* ------------------------------------------------------------------ home: hero over het volle scherm (25/11/2026, stijl van v2) */
@@ -225,8 +242,10 @@ strong { font-weight: 600; }
 .hero__rij-r { display: flex; gap: 24px; justify-content: flex-end; }
 .hero__logo img { width: 170px; height: auto; }
 .hero__tekst { position: relative; grid-row: 2; align-self: end; padding: 0 var(--margin); }
-.hero__h1 { font-size: var(--step-display); line-height: .98; letter-spacing: -0.02em; max-width: 11ch; }
-.hero__steun { max-width: 46ch; margin: 24px 0 32px; font-size: clamp(1.0625rem, 1rem + .3vw, 1.25rem); line-height: 1.5; }
+/* breedtes in em i.p.v. ch (5.39em = 11ch in Baskervville, 31.5em, iets ruimer dan 46ch in Instrument Sans, zodat de zin ook in de reserveletter op twee regels past): ch hangt af van de "0"
+   van het lettertype, zodat de tekst anders afbreekt zolang het webfont laadt en de hero bij de wissel verspringt (CLS) */
+.hero__h1 { font-size: var(--step-display); line-height: .98; letter-spacing: -0.02em; max-width: 5.39em; }
+.hero__steun { max-width: 31.5em; margin: 24px 0 32px; font-size: clamp(1.0625rem, 1rem + .3vw, 1.25rem); line-height: 1.5; }
 .hero__knoppen { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
 .hero__balk { grid-row: 3; display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 0;
   padding: 28px var(--margin) 24px; font-size: var(--step-small); }
@@ -239,6 +258,8 @@ strong { font-weight: 600; }
   .hero__rij { display: none; }
   .hero__tekst { grid-row: 1; }
   .hero__balk { grid-row: 2; padding: 24px var(--margin) 20px; }
+  /* open cookiebanner (compact, onderaan): de knoppen en de balk schuiven erboven (site.js zet --onder-cookie) */
+  .hero { padding-bottom: var(--onder-cookie, 0px); }
 }
 @media (max-width: 767px) {
   .hero__h1 { font-size: clamp(2.375rem, 10.5vw, 3rem); }
@@ -268,19 +289,22 @@ strong { font-weight: 600; }
   /* 100vh = het scherm met de adresbalk ingeklapt, 100svh = met de adresbalk zichtbaar: de foto vult altijd het hele scherm
      en de tekst blijft boven de adresbalk */
   .js .wandel { padding: 0; height: calc(100vh + (var(--dias) - 1) * 70vh); height: calc(100vh + (var(--dias) - 1) * 70svh); }
-  .js .wandel__plak { position: sticky; top: 0; height: 100vh; overflow: hidden; }
+  /* overflow: clip (niet hidden): geen scrollvak, dus laadt Chrome de lazy foto's naast het scherm niet vooraf
+     (zijn marge voor lazy beelden geldt ook opzij in een scrollvak); site.js laadt ze zelf op tijd (pakket 5-perf) */
+  .js .wandel__plak { position: sticky; top: 0; height: 100vh; overflow: hidden; overflow: clip; }
   .js .wandel__boven { position: absolute; z-index: 2; left: var(--margin); right: var(--margin); top: calc(var(--kop-h) + 20px);
     display: grid; gap: 14px; pointer-events: none; }
-  .js .wandel__kop { font-size: var(--step-lead); margin: 0; }
+  /* kop op de lichte plafonds van de foto's: donkerder verloop bovenaan plus schaduw (contrast 4,5:1 op gsm, mobile-a11y-06) */
+  .js .wandel__kop { font-size: var(--step-lead); margin: 0; text-shadow: 0 1px 12px rgb(12 13 13 / .6), 0 0 2px rgb(12 13 13 / .5); }
   .js .wandel__balk { display: block; height: 2px; background: rgb(246 246 240 / .28); }
   .js .wandel__balk i { display: block; height: 100%; background: var(--on-dark); transform: scaleX(0); transform-origin: 0 50%; }
   .js .wandel__spoor { display: flex; gap: 0; height: 100%; will-change: transform; }
-  .js .wandel__dia { flex: 0 0 100%; position: relative; overflow: hidden; }
+  .js .wandel__dia { flex: 0 0 100%; position: relative; overflow: hidden; overflow: clip; }
   .js .wandel__fig, .js .wandel__beeld { position: absolute; inset: 0; }
   .js .wandel__beeld img { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; transform: scale(1.1); }
   .js .wandel__beeld::after { content: ""; position: absolute; inset: 0;
     background: linear-gradient(90deg, rgb(12 13 13 / .4) 0%, rgb(12 13 13 / 0) 60%),
-      linear-gradient(180deg, rgb(12 13 13 / .62) 0%, rgb(12 13 13 / .3) 15svh, rgb(12 13 13 / 0) 30svh, rgb(12 13 13 / 0) 42svh, rgb(12 13 13 / .55) 66svh, rgb(12 13 13 / .82) 100svh); }
+      linear-gradient(180deg, rgb(12 13 13 / .72) 0%, rgb(12 13 13 / .5) 15svh, rgb(12 13 13 / .12) 24svh, rgb(12 13 13 / 0) 32svh, rgb(12 13 13 / 0) 42svh, rgb(12 13 13 / .55) 66svh, rgb(12 13 13 / .82) 100svh); }
   .js .wandel__tekst { position: absolute; z-index: 1; left: var(--margin); right: var(--margin); bottom: calc(100vh - 100svh + clamp(32px, 10svh, 112px));
     margin: 0; max-width: 34rem; }
   .js .wandel__n { color: var(--on-dark); }
@@ -436,7 +460,7 @@ strong { font-weight: 600; }
 .pl__rij:hover, .pl__rij:focus-visible { background: var(--tile); }
 .pl__naam { font-weight: 400; }
 .pl__prijs { color: var(--accent); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pl__sub { grid-column: 1 / -1; font-size: var(--step-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pl__sub { grid-column: 1 / -1; font-size: var(--step-lees); color: var(--muted); font-variant-numeric: tabular-nums; }
 .pl__uren { margin-top: 44px; }
 .pl__link { margin-top: 16px; }
 .pl__mini { position: absolute; left: -136px; width: 120px; height: 120px; object-fit: cover; background: var(--tile); opacity: 0; transition: opacity 200ms ease; pointer-events: none; }
@@ -470,7 +494,7 @@ strong { font-weight: 600; }
   text-decoration: none; font-weight: 500; transition: background-color var(--t-hover) ease, outline-color var(--t-hover); outline: 2px solid transparent; outline-offset: -2px; }
 .keuze:hover { outline-color: var(--ink); }
 .keuze__img { width: 64px; height: 64px; object-fit: cover; }
-.wijzer__noot { font-size: var(--step-small); color: var(--muted); margin-top: 24px; max-width: 52ch; }
+.wijzer__noot { font-size: var(--step-lees); color: var(--muted); margin-top: 24px; max-width: 52ch; }
 .wijzer__tel { font-size: var(--step-lead); line-height: 1.3; }
 .wijzer__getal { font-family: var(--font-display); font-size: var(--step-head); color: var(--accent); font-variant-numeric: tabular-nums; display: block; }
 .wijzer__platen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
@@ -555,7 +579,12 @@ strong { font-weight: 600; }
 .proef { margin-top: var(--space-section); padding: 48px 0 clamp(72px, 9vw, 120px); overflow: hidden; }
 .strook { display: flex; overflow: hidden; }
 .strook__spoor { display: flex; gap: 8px; padding-right: 8px; flex: none; animation: strook 60s linear infinite; }
-.strook:hover .strook__spoor, .strook.is-pauze .strook__spoor { animation-play-state: paused; }
+.strook:hover .strook__spoor, .strook.is-pauze .strook__spoor, .strook.is-gestopt .strook__spoor { animation-play-state: paused; }
+/* pauzeknop (WCAG 2.2.2), alleen met JS en als de strook beweegt */
+.strook__bedien { display: none; }
+.js .strook__bedien { display: flex; justify-content: flex-end; margin: 4px 0 0; padding: 0 var(--margin); }
+.strook__bedien .tknop { color: var(--on-dark); font-size: .875rem; }
+.js .strook__bedien + .proef__in .proef__kop { margin-top: 28px; }
 .strook li img { height: 150px; width: auto; }
 @keyframes strook { to { transform: translateX(-100%); } }
 .proef__in { padding: 0 var(--margin); }
@@ -571,7 +600,7 @@ strong { font-weight: 600; }
 .drie__knop { background: var(--linen); color: var(--ink); font-weight: 500; font-size: var(--step-body); align-items: center; transition: background-color var(--t-hover); }
 .drie__knop:hover { background: var(--tile); }
 .drie__knop:focus-visible { outline: 2px solid var(--sage); }
-.proef__klein { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 16px; font-size: var(--step-small); color: var(--stone); }
+.proef__klein { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 16px; font-size: var(--step-lees); color: var(--stone); }
 .proef__klein a { color: var(--on-dark); }
 @media (max-width: 767px) {
   .strook { overflow-x: auto; scrollbar-width: none; }
@@ -588,29 +617,34 @@ main.home + .voet { margin-top: 0; }
 /* de foto (geborduurd "Bonjour Amour") is 70svh hoog en blijft staan terwijl de voet voorbijschuift */
 .voet__foto { position: sticky; top: 15svh; height: 70svh; align-self: start; overflow: hidden; }
 .voet__img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 52%; }
-.voet__veld { background: var(--night); color: var(--on-dark); padding: 64px var(--margin) 40px clamp(32px, 6vw, 96px); display: flex; flex-direction: column; }
+.voet__veld { background: var(--night); color: var(--on-dark); padding: 64px var(--margin) 40px clamp(32px, 6vw, 96px); display: flex; flex-direction: column;
+  padding-bottom: calc(40px + var(--onder-cookie, 0px)); }
+/* open cookiebanner onderaan: extra ruimte onder de voet (en .kassavoet), zodat de laatste link (Cookie-instellingen)
+   boven de banner kan staan (WCAG 2.4.11). --onder-cookie zet site.js (vasteLagen); 0 zodra de banner dicht is */
 .voet__logo { width: 140px; height: auto; margin-bottom: 56px; }
 .voet__menu li + li { margin-top: 20px; }
 .voet__menu a { font-family: var(--font-display); font-weight: 600; font-size: var(--step-head); line-height: 1.1; text-decoration: none;
   display: inline-block; transition: transform var(--t-ui) var(--ease-out), color var(--t-ui) ease; }
 .voet__menu:hover a { color: var(--mist); }
 .voet__menu a:hover, .voet__menu a:focus-visible { color: var(--on-dark); transform: translateX(12px); }
-.voet__blokken { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 64px; font-size: var(--step-small); }
+.voet__blokken { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 64px; font-size: var(--step-lees); }
 .voet__kop { font-family: var(--font-text); font-size: var(--step-small); font-weight: 600; margin-bottom: 12px; }
 .voet__blokken p { margin-bottom: 12px; }
 .voet__uren { margin-bottom: 12px; }
 .voet__uren th { text-align: left; font-weight: 400; padding: 1px 16px 1px 0; }
 .voet__uren td { font-variant-numeric: tabular-nums; }
 .voet__lijst li { margin-bottom: 6px; }
+/* losse links onder elkaar (telefoon, mail, service): minstens 24px hoog, niet overlappend (WCAG 2.5.8, mobile-a11y-11) */
+.voet__blokken p a, .voet__lijst a, .voet__cookies { display: inline-block; padding-block: 4px; }
 .voet__veld a { color: var(--on-dark); }
 .voet__veld a:hover { color: var(--sage); }
 .voet__sociaal { margin-top: 16px; }
-.voet__wet { margin-top: auto; padding-top: 48px; font-size: var(--step-small); color: var(--mist); }
+.voet__wet { margin-top: auto; padding-top: 48px; font-size: var(--step-lees); color: var(--mist); }
 @media (max-width: 1023px) { .voet__blokken { grid-template-columns: 1fr; } }
 @media (max-width: 767px) {
   .voet { grid-template-columns: 1fr; min-height: 0; }
   .voet__foto { position: relative; top: auto; height: 40svh; }
-  .voet__veld { padding: 48px var(--margin) 32px; }
+  .voet__veld { padding: 48px var(--margin) calc(32px + var(--onder-cookie, 0px)); }
   .voet__logo { width: 120px; margin-bottom: 40px; }
   .voet__menu a { font-size: clamp(1.875rem, 8vw, 2.25rem); }
 }
@@ -639,6 +673,7 @@ main.home + .voet { margin-top: 0; }
 /* filters */
 .filters { position: sticky; top: 0; z-index: 30; background: var(--linen); margin-top: 32px; padding: 0 var(--margin); transition: top var(--t-ui) var(--ease-out); }
 .kop:not(.kop--weg) ~ main .filters { top: var(--kop-h); }
+.js .filters:empty { min-height: 56px; } /* plaats voor de filterbalk die collectie.js tekent: het raster zakt niet (CLS) */
 .filters__balk { min-height: 56px; display: flex; align-items: center; gap: 4px clamp(14px, 1.6vw, 24px); flex-wrap: wrap; }
 .fknop { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 500; }
 .fknop .ic { width: 18px; height: 18px; transition: transform var(--t-ui); }
@@ -731,9 +766,11 @@ main.home + .voet { margin-top: 0; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* op gsm staat het label linksonder op de foto, zodat het hartje rechtsboven (44px) vrij blijft */
 @media (max-width: 767px) { .kaart__label { top: calc(100cqi - 32px); left: 6px; max-width: calc(100% - 12px); font-size: .75rem; padding: 3px 7px; } }
+/* de kop van een kaart is merk + naam in één h3 (12/12/2026); de h3 neemt niets over van de gewone koppen */
+.kaart__kop { font-family: var(--font-text); font-size: inherit; font-weight: 400; line-height: inherit; letter-spacing: 0; margin: 0; overflow-wrap: normal; }
 .kaart__merk { display: block; font-size: var(--step-small); color: var(--muted); margin-top: 14px; }
 .kaart__naam { font-family: var(--font-text); font-size: var(--step-body); font-weight: 500; line-height: 1.3; letter-spacing: 0; margin-top: 2px;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; hyphens: auto; text-wrap: pretty; }
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; hyphens: auto; text-wrap: pretty; }
 .kaart__link:hover .kaart__naam { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: .07em; }
 .kaart__prijs { margin: 6px 0 0; }
 .stalen { display: flex; gap: 4px; margin-top: 10px; align-items: center; }
@@ -746,7 +783,7 @@ main.home + .voet { margin-top: 0; }
 [data-bewaar][aria-pressed="true"] .ic path { fill: currentColor; }
 [data-bewaar].is-tik .ic { animation: tik 240ms var(--ease-out); }
 @keyframes tik { from { transform: scale(.85); } to { transform: scale(1); } }
-@media (max-width: 767px) { .kaart__merk { font-size: .8125rem; margin-top: 10px; } .kaart__naam { font-size: .9375rem; -webkit-line-clamp: 3; } }
+@media (max-width: 767px) { .kaart__merk { font-size: .8125rem; margin-top: 10px; } .kaart__naam { font-size: .9375rem; display: block; -webkit-line-clamp: unset; overflow: visible; } }   /* gsm: de volledige naam, het verschil staat vaak achteraan (mobile-a11y-07) */
 @media (max-width: 359px) { .stalen { display: none; } .stalen__tekst { display: block; } }
 
 .redactie { grid-column: span 2; position: relative; min-width: 0; }
@@ -760,6 +797,15 @@ main.home + .voet { margin-top: 0; }
 .cmeer { max-width: 62ch; margin: var(--space-section) auto 0; padding: 0 var(--margin); box-sizing: content-box; }
 .cmeer h2 { margin-bottom: 28px; }
 .leestekst { max-width: 62ch; }
+
+/* pakket 3-onpage (12/12/2026): tweede regel van de home-h1, "Lees ook" op de productpagina, merken zonder webshop */
+.hero__h1-sub { display: block; width: max-content; max-width: min(22.64em, calc(100vw - 2 * var(--margin))); /* 34ch in Instrument Sans, zie .hero__h1 */ margin-top: 18px; font-family: var(--font-text); font-size: clamp(1rem, .95rem + .3vw, 1.1875rem);
+  font-weight: 500; line-height: 1.35; letter-spacing: .01em; }
+@media (max-width: 767px) { .hero__h1-sub { margin-top: 10px; font-size: .9375rem; } }
+.pd__lees { margin-top: 20px; font-size: var(--step-small); }
+.merken__ook { padding: 64px var(--margin) 0; max-width: 900px; }
+.merken__ook h2 { font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem); margin-bottom: 16px; }
+.merken__ook p { max-width: 62ch; }
 .leestekst h2 { font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); margin: 1.6em 0 .6em; }
 .leestekst h2:first-child { margin-top: 0; }
 .leestekst ul, .leestekst ol { margin: 0 0 1em; padding-left: 1.2em; }
@@ -868,7 +914,7 @@ html:not(.js) .koop__rij { display: none; }
   .koop__rij { flex-direction: column; align-items: stretch; }
   .stapper { align-self: flex-start; }
 }
-.service { margin-top: 28px; display: grid; gap: 10px; font-size: var(--step-small); }
+.service { margin-top: 28px; display: grid; gap: 10px; font-size: var(--step-lees); }
 .service li { display: flex; gap: 10px; align-items: center; }
 .service .ic { width: 22px; height: 22px; }
 .pd__beschr { margin-top: 40px; }
@@ -1082,7 +1128,7 @@ html:not(.js) .schuif__greep { display: none; }
   transition: background-color var(--t-hover); }
 .index__rij:hover, .index__rij:focus-visible { background: var(--tile); }
 .index__naam { font-family: var(--font-display); font-size: clamp(1.75rem, 1.2rem + 1.8vw, 2.75rem); line-height: 1.1; }
-.index__meta { font-size: var(--step-small); color: var(--muted); }
+.index__meta { font-size: var(--step-lees); color: var(--muted); }
 .index__voorbeeld { grid-column: 9 / span 4; position: sticky; top: calc(var(--kop-h) + 24px); align-self: start; }
 .index__img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; transition: opacity 300ms ease; }
 @media (max-width: 767px) { .index__lijst { grid-column: 1 / -1; } .index__voorbeeld { display: none; } }
@@ -1149,7 +1195,10 @@ html:not(.js) .schuif__greep { display: none; }
   *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; scroll-behavior: auto !important; }
   .strook { overflow-x: auto; }
   .strook__spoor[aria-hidden] { display: none; }
+  .js .strook__bedien { display: none; }   /* staat al stil */
+  .js .strook__bedien + .proef__in .proef__kop { margin-top: 72px; }
 }
+@media (prefers-reduced-motion: reduce) and (max-width: 767px) { .js .strook__bedien + .proef__in .proef__kop { margin-top: 48px; } }
 
 /* ==================================================================
    Bouwer 2: winkelfuncties (lade, mandpagina, kassa, zoeken, bewaard, slaapwijzer, slaapadvies)
@@ -1350,7 +1399,7 @@ html:not(.js) .schuif__greep { display: none; }
 .ov__som .is-totaal { font-weight: 600; font-size: var(--step-lead); padding-top: 12px; }
 .ov__som dd.is-totaal { color: var(--accent); }
 .ov__noot { grid-column: 1 / -1; font-size: var(--step-small); color: var(--muted); margin: 0; }
-.kassavoet { margin-top: var(--space-section); padding: 32px var(--margin) calc(32px + env(safe-area-inset-bottom)); background: var(--night); color: var(--on-dark); --focus: var(--sage); font-size: var(--step-small); }
+.kassavoet { margin-top: var(--space-section); padding: 32px var(--margin) calc(32px + env(safe-area-inset-bottom) + var(--onder-cookie, 0px)); background: var(--night); color: var(--on-dark); --focus: var(--sage); font-size: var(--step-small); }
 .kassavoet__links { display: flex; flex-wrap: wrap; gap: 0 24px; margin-bottom: 12px; }
 .kassavoet__links a { color: var(--on-dark); min-height: 44px; display: inline-flex; align-items: center; }
 .kassavoet__links a:hover { color: var(--sage); }
@@ -1423,6 +1472,7 @@ html:not(.js) .schuif__greep { display: none; }
 .zoekveld__rij .knop { min-height: 56px; }
 .zoekpagina__tel { margin: 0; padding: 28px var(--margin) 0; color: var(--muted); font-size: var(--step-small); }
 .zoekpagina__tel:empty { display: none; }
+.zoekpagina__tel.is-wacht:empty { display: block; min-height: calc(28px + 1.55em); } /* ?q= in het adres: plaats voor de teller (CLS) */
 .zoekpagina__res > p, .zoekpagina__res > ul { padding: 0 var(--margin); }
 .zp__links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 24px var(--gutter); padding: 20px var(--margin) 0; max-width: 1680px; margin: 0 auto; }
 .zp__links h2 { font-size: var(--step-lead); margin-bottom: 8px; }
@@ -1617,6 +1667,9 @@ html:not(.js) .schuif__greep { display: none; }
 /* kaart bezoekpagina (de sectie heet .routekaart: .kaart is de productkaart) */
 .routekaart { margin: var(--space-section) var(--margin) 0; }
 .routekaart h2 { font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem); margin-bottom: 20px; }
+/* bezoekpagina: wat je in de showroom vindt (12/12/2026) */
+.bezoek__showroom { margin: var(--space-section) var(--margin) 0; }
+.bezoek__showroom h2 { font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem); margin-bottom: 20px; }
 /* externe inhoud (kaart, later formulier of video): laadt pas na toestemming of een klik */
 .extern { background: var(--tile); min-height: 280px; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 32px; }
 .extern p { max-width: 60ch; }
@@ -1640,7 +1693,7 @@ html:not(.js) .schuif__greep { display: none; }
 .cookie { position: fixed; right: var(--margin); bottom: var(--margin); z-index: 45; width: min(420px, calc(100% - 2 * var(--margin)));
   max-height: calc(100svh - 2 * var(--margin)); overflow-y: auto; background: var(--sheet); color: var(--ink); padding: 20px 22px;
   box-shadow: var(--shadow-float); font-size: var(--step-small); } /* taste-skill-ignore: zwevende laag (cookiebanner) */
-.cookie[hidden] { display: none; }
+.cookie[hidden] { display: none !important; }
 /* productpagina en winkelmand: rechts staan daar In winkelmand en Afrekenen */
 @media (min-width: 1024px) { .p-product .cookie, .p-winkelmand .cookie { right: auto; left: var(--margin); } }
 /* productpagina op een staande tablet: de koopknop staat onderaan over de hele breedte, de foto bovenaan */
@@ -1651,7 +1704,7 @@ html:not(.js) .schuif__greep { display: none; }
 .cookie__knoppen .knop { min-height: 48px; padding: 0 16px; font-size: var(--step-small); }
 .cookie__knoppen .cookie__bewaar { grid-column: 1 / -1; }
 .cookie [hidden] { display: none !important; }
-.cookie__meer { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 12px 0 0; }
+.cookie__meer { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: -8px 0 8px; }
 .cookie__meer .tlink { min-height: 44px; display: inline-flex; align-items: center; }
 .cookie__keuzes { margin: 0 0 16px; display: grid; gap: 8px; }
 .cookie__keuzes[hidden] { display: none; }
@@ -1660,12 +1713,43 @@ html:not(.js) .schuif__greep { display: none; }
 .cookie__keuze input:disabled { cursor: not-allowed; }
 .cookie__naam { font-weight: 600; }
 .cookie__uitleg { color: var(--muted); grid-column: 2; }
+.cookie__tekst { font-size: var(--step-lees); }
+.cookie__kort { display: none; }
 @media (max-width: 767px) {
   .cookie { left: 0; right: 0; bottom: 0; width: 100%; padding: 18px var(--margin) calc(18px + env(safe-area-inset-bottom)); max-height: 80svh; }
   .cookie__kop { font-size: 1.125rem; }
   .cookie__tekst { margin-bottom: 12px; }
 }
-@media (max-width: 359px) { .cookie__knoppen { grid-template-columns: 1fr; } }
+/* gsm (en laag scherm, gsm liggend): de eerste vraag compact, hooguit ongeveer een kwart van het scherm, zodat de h1 en de
+   hoofdknop van de pagina zichtbaar blijven (mobile-a11y-02). Korte tekst (.cookie__kort, cookie_html() in bouw.py) met de
+   links ernaast, de twee knoppen eronder. De kop "Cookies" is dan alleen voor schermlezers (aria-labelledby).
+   Met "Zelf kiezen" (.is-kies, site.js) komt de volledige banner terug. */
+@media (max-width: 1023px), (max-height: 500px), (max-width: 1180px) and (max-height: 820px) {
+  .cookie:not(.is-kies) { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 50svh; display: grid; gap: 8px 16px; align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto; padding: 10px var(--margin) calc(10px + env(safe-area-inset-bottom)); }
+  .cookie:not(.is-kies) .cookie__kop { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cookie:not(.is-kies) .cookie__tekst { margin: 0; line-height: 1.4; }
+  .cookie:not(.is-kies) .cookie__lang { display: none; }
+  .cookie:not(.is-kies) .cookie__kort { display: inline; }
+  .cookie:not(.is-kies) .cookie__meer { margin: 0; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .cookie:not(.is-kies) .cookie__meer .tlink { min-height: 26px; font-size: .875rem; }
+  .cookie:not(.is-kies) .cookie__knoppen { grid-column: 1 / -1; }
+  .cookie:not(.is-kies) .cookie__knoppen .knop { min-height: 44px; padding: 4px 10px; line-height: 1.2; text-align: center; font-size: .875rem; }
+}
+/* breed genoeg (gsm liggend): tekst met de links eronder links, de twee knoppen rechts */
+@media (min-width: 560px) and (max-width: 1023px), (min-width: 560px) and (max-height: 500px), (min-width: 560px) and (max-width: 1180px) and (max-height: 820px) {
+  .cookie:not(.is-kies) { column-gap: 20px; row-gap: 2px; }
+  .cookie:not(.is-kies) .cookie__meer { flex-direction: row; gap: 4px 24px; }
+  .cookie:not(.is-kies) .cookie__knoppen { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: auto auto; }
+  .cookie:not(.is-kies) .cookie__knoppen .knop { padding: 4px 18px; }
+}
+@media (max-height: 500px) { .cookie:not(.is-kies) { padding-block: 8px calc(8px + env(safe-area-inset-bottom)); } }
+/* productpagina op een staande tablet: ook de compacte banner bovenaan (onderaan staat de koopknop over de hele breedte) */
+/* tablet liggend (tot 1180x820): de compacte balk ook, de hero schuift erboven (zoals tot 1023 px) */
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 501px), (min-width: 1024px) and (max-width: 1180px) and (min-height: 501px) and (max-height: 820px) {
+  .p-product .cookie:not(.is-kies) { top: calc(var(--kop-h) + 12px); bottom: auto; } }
+@media (min-width: 1024px) and (max-width: 1180px) and (max-height: 820px) { .hero { padding-bottom: var(--onder-cookie, 0px); } }
+@media (max-width: 359px) { .cookie.is-kies .cookie__knoppen { grid-template-columns: 1fr; } }
 .voet__cookies { color: var(--on-dark); text-decoration: underline; text-underline-offset: .22em; text-decoration-thickness: .07em; }
 .voet__cookies:hover { color: var(--sage); }
 .kassavoet .voet__cookies { display: inline-block; margin-top: 8px; }

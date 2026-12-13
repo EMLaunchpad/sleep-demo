@@ -9,6 +9,18 @@
   var body = doc.body;
   var ROOT = body.getAttribute('data-root') || '';
   TS.root = ROOT;
+  /* Interne links (12/12/2026). Live (DOEL = "live" in _bron/inhoud.py, body data-links="schoon") zonder .html, zoals
+     Cloudflare ze serveert: collectie/boxsprings, blog/, en "./" voor de startpagina. Op de preview en via file:// met
+     .html. TS.url(rel) geeft de link vanaf de root (ROOT ervoor); gebruik hem voor elke interne link in JS. */
+  var SCHOON = body.getAttribute('data-links') === 'schoon';
+  TS.url = function (rel) {
+    var u = ROOT + String(rel || '');
+    if (!SCHOON) return u;
+    var m = /^([^?#]*)(.*)$/.exec(u), pad = m[1];
+    if (/(^|\/)index\.html$/.test(pad)) pad = pad.slice(0, -10);
+    else if (/\.html$/.test(pad)) pad = pad.slice(0, -5);
+    return (pad || './') + m[2];
+  };
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   TS.reduce = reduce;
 
@@ -71,7 +83,7 @@
     }, true);
   });
 
-  /* geen hoofdkussen: niet in de slaapwijzer en zonder Testkussen Programma (zelfde woorden als in bouw_paginas.py) */
+  /* geen hoofdkussen: niet in de slaapwijzer en zonder Testkussenprogramma (zelfde woorden als in bouw_paginas.py) */
   TS.GEEN_HOOFDKUSSEN = /kussensloop|kussenslopen|dekbedovertrek|sierkussen|zitkussen|zit support|reiskussen|beenkussen|bedrugsteun|lendenkussen|multi kussen/i;
 
   /* prijs zoals Intl nl-BE: € 11.869 of € 69,95 */
@@ -182,11 +194,20 @@
     }
   };
 
-  /* catalogus pas laden als het nodig is (zoekpaneel, lade): voegt assets/js/data.js toe */
+  /* catalogus pas laden als het nodig is (zoekpaneel, lade): voegt assets/js/data.js toe. Staat data.js al in de html
+     (na site.js, mand.js en zoeken.js, zie scripts() in bouw.py), dan wachten we op die tag: één download. */
   var catLaden = null;
   TS.loadCatalog = function () {
     if (window.CATALOG) return Promise.resolve(window.CATALOG);
     if (catLaden) return catLaden;
+    var tag = doc.querySelector('script[src*="assets/js/data.js"]');
+    if (tag) {
+      catLaden = new Promise(function (ok, nok) {
+        tag.addEventListener('load', function () { window.CATALOG ? ok(window.CATALOG) : nok(); });
+        tag.addEventListener('error', nok);
+      });
+      return catLaden;
+    }
     catLaden = new Promise(function (ok, nok) {
       var s = doc.createElement('script');
       s.src = ROOT + 'assets/js/data.js?v=' + TS.shopify.versie;   /* zelfde adres als in de html: één keer downloaden */
@@ -205,17 +226,20 @@
   /* een nieuw product uit Shopify (niet in de bouw) heeft geen eigen pagina: product/index.html?p=<handle in Shopify> */
   TS.productUrl = function (h) {
     var p = TS.product(h);
-    if (p && p.shopifyHandle) return ROOT + 'product/index.html?p=' + encodeURIComponent(p.shopifyHandle);
-    return ROOT + 'product/' + h + '.html';
+    if (p && p.shopifyHandle) return TS.url('product/index.html?p=' + encodeURIComponent(p.shopifyHandle));
+    return TS.url('product/' + h + '.html');
   };
   /* beeldpad: eigen beelden relatief tegenover de root, beelden van Shopify (https://cdn.shopify.com/...) zoals ze zijn */
   TS.src = function (u) { return /^(https?:)?\/\//.test(String(u || '')) ? u : ROOT + u; };
+  /* ander beeld in een bestaande img (megamenu, merktabs, merkindex): de srcset uit de bouw zou anders winnen van src */
+  function wisselBeeld(im, src) { im.removeAttribute('srcset'); im.removeAttribute('sizes'); im.src = src; }
 
   /* ---------------------------------------------------------------- koppeling met Shopify (28/11/2026)
      Producten, prijzen, voorraad, kassa, betalingen en klantenaccounts blijven in Shopify; deze site is de voorkant.
      INSTELLINGEN (de enige plaats):
-       WINKEL        domein van de Shopify-winkel, zonder https:// (nu 2-sleep.be; na de verhuis bv. winkel.2-sleep.be
-                     of 2-sleep-slaapcomfort.myshopify.com).
+       WINKEL        domein van de Shopify-winkel, zonder https://. Komt uit de bouw (body data-winkel, WINKEL_PREVIEW en
+                     WINKEL_LIVE in _bron/inhoud.py, volgt DOEL). Preview: 2-sleep.be; live bv. winkel.2-sleep.be of
+                     <naam>.myshopify.com. Wijst het naar deze site zelf, dan gaan kassa en live gegevens uit.
        KASSA_ACTIEF  false = "Afrekenen" toont de voorbeeldkassa met de voorbeeldmelding.
                      true  = "Afrekenen" stuurt door naar de kassa van Shopify met de kassalink
                              https://<WINKEL>/cart/<variantId>:<aantal>,<variantId>:<aantal>
@@ -231,7 +255,15 @@
          lijst nog niet in de browser zit).
      Lokaal testen zonder deze regels te wijzigen (alleen op localhost, 127.0.0.1 of via file://):
        ?shopify=aan zet KASSA_ACTIEF en LIVE_ACTIEF aan voor dit tabblad, ?shopify=uit zet ze weer uit. */
-  var SHOPIFY = { WINKEL: '2-sleep.be', KASSA_ACTIEF: true, LIVE_ACTIEF: true };
+  var SHOPIFY = { WINKEL: body.getAttribute('data-winkel') || '2-sleep.be', KASSA_ACTIEF: true, LIVE_ACTIEF: true };
+  (function () {   /* vangnet: de winkel mag niet deze site zelf zijn (anders een kassa die op de 404 of een lus uitkomt) */
+    var w = String(SHOPIFY.WINKEL).replace(/^https?:\/\//, '').replace(/\/.*$/, '').toLowerCase();
+    var h = location.hostname.toLowerCase();
+    if (w && (w === h || 'www.' + w === h || w === 'www.' + h)) {
+      SHOPIFY.KASSA_ACTIEF = SHOPIFY.LIVE_ACTIEF = false;
+      if (window.console) console.error('2-Sleep: WINKEL (' + w + ') is deze site zelf. Zet WINKEL_LIVE in _bron/inhoud.py op het domein van de Shopify-winkel en bouw opnieuw.');
+    }
+  })();
 
   (function () {
     var lokaal = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -251,7 +283,7 @@
     /* nog niet verlopen? Een tijdstip in de toekomst (de klok van het toestel stond vooruit) telt als verlopen */
     function geldig(t) { var oud = Date.now() - t; return oud >= 0 && oud < BEWAAR; }
     var PAUZE = 3 * 60 * 1000, DRUK = '2s.druk';   /* zoveel rust krijgt de winkel als ze twee keer na elkaar weigert */
-    var VERSIE_LIVE = '20261205b'; /* versie van shopify-bronnen.js en shopify-live.js (die laden we zelf) */
+    var VERSIE_LIVE = '20261212g'; /* versie van shopify-bronnen.js en shopify-live.js (die laden we zelf) */
 
     var S = TS.shopify = {
       winkel: W,
@@ -449,6 +481,12 @@
     }
     S.bron = function (h, vers) {
       var f = feedUitOpslag(), x = (f && f.idx[h]) || null, sleutel = '2s.live.' + h;
+      /* Stond het product bij de bouw in de productlijst (SHOPIFY_BASIS) en kent een geldige, volledige lijst het nu niet meer
+         (ook niet onder een nieuw adres, zie oudeAdressen), dan bestaat het niet meer. Geen apart verzoek: dat gaf alleen een
+         404 in de console (functional-08). vers: alleen met een lijst van de laatste minuut. Een onbekend adres (product/index.html?p=)
+         vragen we wel apart. */
+      var bijBouw = ((window.SHOPIFY_BASIS || {}).h || {})[h];
+      if (f && !x && bijBouw && (!vers || Date.now() - f.t < 60000)) return Promise.resolve({ weg: true });
       if (!vers) {
         if (x) return Promise.resolve(x);
         if (losGeheugen[h]) return losGeheugen[h];
@@ -480,13 +518,19 @@
     var bronLaden = null;
     S.laadBronnen = function () {
       if (!bronLaden) {
-        bronLaden = window.SHOPIFY_BRONNEN ? Promise.resolve(true) : new Promise(function (ok) {
-          var s = doc.createElement('script');
-          s.src = ROOT + 'assets/js/shopify-bronnen.js?v=' + VERSIE_LIVE;
-          s.onload = function () { ok(!!window.SHOPIFY_BRONNEN); };
-          s.onerror = function () { ok(false); };
-          doc.head.appendChild(s);
-        });
+        /* correcties.js: de verbeteringen van _bron/correcties.py voor teksten uit Shopify (shopify-live.js, corrBeschr());
+           ontbreekt het, dan toont de live laag de tekst van Shopify zoals hij is */
+        var laadJs = function (naam, klaar) {
+          return klaar() ? Promise.resolve(true) : new Promise(function (ok) {
+            var s = doc.createElement('script');
+            s.src = ROOT + 'assets/js/' + naam + '?v=' + VERSIE_LIVE;
+            s.onload = function () { ok(!!klaar()); };
+            s.onerror = function () { ok(false); };
+            doc.head.appendChild(s);
+          });
+        };
+        bronLaden = Promise.all([laadJs('shopify-bronnen.js', function () { return window.SHOPIFY_BRONNEN; }),
+          laadJs('correcties.js', function () { return window.CORRECTIES; })]).then(function (r) { return r[0]; });
       }
       return bronLaden;
     };
@@ -638,7 +682,9 @@
     if (!c) return '<div class="plaat plaat--leeg"><span class="plaat__merk">' + esc(p.brand) + '</span><span class="plaat__naam">' + esc(p.nameShort) + '</span></div>';
     var cls = 'plaat plaat--' + (c.bg === 'white' ? 'wit' : 'foto') + (c.small ? ' plaat--klein' : '');
     var stijl = c.small ? ' style="--nw:' + c.nw + 'px;--nh:' + c.nh + 'px"' : '';
-    var ss = c.lw && c.lw > c.w ? ' srcset="' + TS.src(c.thumb) + ' ' + c.w + 'w, ' + TS.src(c.src) + ' ' + c.lw + 'w" sizes="' + (sizes || '50vw') + '"' : '';
+    /* -s (600), -l (900, c.mid) en het volle beeld: zelfde srcset als product_srcset() in bouw.py */
+    var ss = c.lw && c.lw > c.w ? ' srcset="' + TS.src(c.thumb) + ' ' + c.w + 'w, ' + (c.mid ? TS.src(c.mid) + ' ' + c.mw + 'w, ' : '') +
+      TS.src(c.src) + ' ' + c.lw + 'w" sizes="' + (sizes || '50vw') + '"' : '';
     var a = '<img class="plaat__a" src="' + TS.src(c.thumb) + '"' + ss + ' width="' + c.w + '" height="' + c.h + '" alt="" loading="lazy" decoding="async">';
     var b = '';
     if (p.hover) b = '<img class="plaat__b plaat__b--' + (p.hover.bg === 'white' ? 'wit' : 'foto') + '" src="' + TS.src(p.hover.thumb) + '" width="' + p.hover.w + '" height="' + p.hover.h + '" alt="" loading="lazy" decoding="async">';
@@ -655,7 +701,7 @@
     var aan = TS.bewaard.has(p.handle);
     return '<article class="kaart" data-h="' + p.handle + '"><a class="kaart__link" href="' + TS.productUrl(p.handle) + '">' +
       TS.plaat(p, opts.sizes) + (p.label ? '<span class="kaart__label">' + esc(p.label) + '</span>' : '') +
-      '<span class="kaart__merk">' + esc(p.brand) + '</span><h3 class="kaart__naam">' + esc(p.name) + '</h3>' +
+      '<h3 class="kaart__kop"><span class="kaart__merk">' + esc(p.brand) + '</span> <span class="kaart__naam">' + esc(p.name) + '</span></h3>' +
       '<p class="kaart__prijs prijs">' + TS.prijsHtml(p) + '</p>' + stalen + '</a>' +
       '<button class="hart" type="button" data-bewaar="' + p.handle + '" aria-pressed="' + aan + '" aria-label="Bewaar ' + esc(p.brand + ' ' + p.nameShort) + '">' + TS.icoon('hart') + '</button></article>';
   };
@@ -809,7 +855,7 @@
         var p = a.closest('.mega'); var im = p && p.querySelector('.mega__img'); var zin = p && p.querySelector('.mega__foto .mega__zin');
         if (!im || im.getAttribute('src') === a.getAttribute('data-mega-foto')) return;
         im.style.opacity = '0';
-        setTimeout(function () { im.src = a.getAttribute('data-mega-foto'); im.alt = ''; im.onload = function () { im.style.opacity = '1'; }; }, 120);
+        setTimeout(function () { wisselBeeld(im, a.getAttribute('data-mega-foto')); im.alt = ''; im.onload = function () { im.style.opacity = '1'; }; }, 120);
         if (zin) zin.textContent = a.getAttribute('data-mega-zin');
       }
       a.addEventListener('mouseenter', zet); a.addEventListener('focus', zet);
@@ -868,7 +914,8 @@
   /* ---------------------------------------------------------------- home: wandel door de showroom
      De sectie is een paar schermen hoog en haar binnenkant kleeft; de gewone scroll van de pagina bepaalt hoe ver het
      spoor met foto's naar links schuift. Bij reduced motion of zonder JS toont de CSS de gewone versie (foto's onder
-     elkaar) en doet dit niets. Foto's laden lazy; de volgende twee worden op tijd opgehaald. */
+     elkaar) en doet dit niets. Foto's laden lazy: pas als de sectie in beeld schuift de eerste twee, daarna telkens de
+     huidige plus twee vooruit (pakket 5-perf: vroeger kwamen alle 8 bij het openen mee en vertraagden ze de herofoto). */
   function wandel() {
     var s = $('[data-wandel]');
     if (!s || reduce) return;
@@ -895,8 +942,10 @@
       var r = s.getBoundingClientRect();
       var lengte = s.offsetHeight - plak.offsetHeight;
       var h = window.innerHeight;
-      if (r.top < h * 2.5 && r.bottom > -h) laad(n - 1); // alle foto's op tijd, zodat er onderweg niets hoeft te laden
-      return lengte > 0 ? Math.min(1, Math.max(0, -r.top / lengte)) : 0;
+      var p = lengte > 0 ? Math.min(1, Math.max(0, -r.top / lengte)) : 0;
+      if (r.top < h * 0.5 && r.bottom > 0) laad(Math.ceil(glij(p * (n - 1))) + 2);   // in beeld: huidige foto en twee vooruit
+      else if (r.top < h * 0.9 && r.bottom > 0) laad(1);                              // komt in beeld: de eerste twee
+      return p;
     }
     function teken(p) {
       var pos = glij(p * (n - 1));
@@ -937,7 +986,7 @@
       var p = $('[data-merk-paneel="' + s + '"]');
       if (foto && p) {
         foto.style.opacity = '0';
-        setTimeout(function () { foto.src = p.getAttribute('data-foto'); foto.alt = p.getAttribute('data-foto-alt'); foto.onload = function () { foto.style.opacity = '1'; }; }, reduce ? 0 : 200);
+        setTimeout(function () { wisselBeeld(foto, p.getAttribute('data-foto')); foto.alt = p.getAttribute('data-foto-alt'); foto.onload = function () { foto.style.opacity = '1'; }; }, reduce ? 0 : 200);
       }
       if (focus) t.focus();
     }
@@ -975,7 +1024,14 @@
 
   function strook() {
     var s = $('[data-strook]');
-    if (!s || !('IntersectionObserver' in window)) return;
+    if (!s) return;
+    /* pauzeknop (WCAG 2.2.2): de strook loopt eindeloos; met aanraken of het toetsenbord stop je hem hiermee */
+    var knop = $('[data-strook-pauze]');
+    if (knop) knop.addEventListener('click', function () {
+      var stil = s.classList.toggle('is-gestopt');
+      knop.textContent = stil ? "Speel de foto's af" : "Pauzeer de foto's";
+    });
+    if (!('IntersectionObserver' in window)) return;
     new IntersectionObserver(function (es) { es.forEach(function (en) { s.classList.toggle('is-pauze', !en.isIntersecting); }); }).observe(s);
     s.addEventListener('focusin', function () { s.classList.add('is-pauze'); });
   }
@@ -1166,7 +1222,7 @@
       function zet() {
         if (im.getAttribute('src') === a.getAttribute('data-voorbeeld')) return;
         im.style.opacity = '0';
-        setTimeout(function () { im.src = a.getAttribute('data-voorbeeld'); im.onload = function () { im.style.opacity = '1'; }; }, 120);
+        setTimeout(function () { wisselBeeld(im, a.getAttribute('data-voorbeeld')); im.onload = function () { im.style.opacity = '1'; }; }, 120);
       }
       a.addEventListener('mouseenter', zet); a.addEventListener('focus', zet);
     });
@@ -1181,6 +1237,13 @@
       function stap(d) { sp.scrollBy({ left: d * sp.clientWidth * 0.8, behavior: reduce ? 'auto' : 'smooth' }); }
       if (v) v.addEventListener('click', function () { stap(-1); });
       if (n) n.addEventListener('click', function () { stap(1); });
+      /* met Tab naar een kaart die half naast het scherm staat: de rij schuift tot ze helemaal te zien is (WCAG 2.4.11).
+         Zelf naar het begin van de kaart, anders klikt scroll-snap de rij terug naar de vorige kaart. */
+      if (sp) sp.addEventListener('focusin', function (e) {
+        var li = e.target.closest('li'); if (!li || li.parentNode !== sp) return;
+        var a = li.getBoundingClientRect(), s = sp.getBoundingClientRect();
+        if (a.left < s.left - 1 || a.right > s.right + 1) sp.scrollTo({ left: sp.scrollLeft + a.left - s.left, behavior: 'auto' });
+      });
     });
   };
 
@@ -1274,37 +1337,73 @@
 
   /* cookiebanner: [data-cookie] vooraan in elke pagina. Verschijnt zolang er geen keuze is; elk element met
      [data-cookie-instellingen] opent hem opnieuw, met de keuzes open. Weigeren is even makkelijk als toestaan. */
+  /* ---------------------------------------------------------------- vaste lagen en focus (WCAG 2.4.11)
+     De cookiebanner en de koopbalk (gsm) staan vast in beeld. html krijgt hun echte hoogte als --onder (onderaan) of
+     --boven (bovenaan: de cookiebanner op een staande tablet); scroll-padding in site.css houdt een element met focus
+     daardoor vrij. Oproepen na elke wissel (cookiebanner hier, koopbalk in product.js).
+     --onder-cookie = alleen de open cookiebanner onderaan: zoveel extra ruimte krijgen de voet (de laatste link, Cookie-
+     instellingen, kan anders niet boven de banner scrollen) en de hero op gsm en tablet (de knoppen blijven vrij). */
+  TS.vasteLagen = function () {
+    var onder = 0, boven = 0, cookie = 0, H = window.innerHeight;
+    $$('[data-cookie], .koopbalk.is-aan').forEach(function (el) {
+      if (el.hidden || !el.offsetHeight) return;
+      var r = el.getBoundingClientRect();
+      if (r.top > H / 3) {
+        onder = Math.max(onder, el.offsetHeight + 16);   /* offsetHeight: de schuifanimatie van de koopbalk telt niet */
+        if (el.hasAttribute('data-cookie')) cookie = Math.max(0, H - Math.round(r.top));
+      } else boven = Math.max(boven, Math.round(r.bottom) + 16);
+    });
+    var st = doc.documentElement.style;
+    st.setProperty('--onder', onder + 'px');
+    st.setProperty('--boven', boven + 'px');
+    st.setProperty('--onder-cookie', cookie + 'px');
+  };
+
   function cookiebanner() {
     var c = $('[data-cookie]');
     if (!c) return;
     var keuzes = $('[data-cookie-keuzes]', c), vink = $('[data-cookie-extern]', c);
     var bewaar = $('[data-cookie-bewaar]', c), kies = $('[data-cookie-kies]', c);
     var terug = null;
+    if ('ResizeObserver' in window) new ResizeObserver(function () { TS.vasteLagen(); }).observe(c);
+    window.addEventListener('resize', TS.vasteLagen);
     function toon(metKeuzes) {
       vink.checked = TS.toestemming.mag('extern');
       keuzes.hidden = !metKeuzes; bewaar.hidden = !metKeuzes; kies.hidden = !!metKeuzes;
+      c.classList.toggle('is-kies', !!metKeuzes);   /* op gsm compact, behalve als je zelf kiest (site.css) */
       c.hidden = false;
+      TS.vasteLagen();
     }
-    function klaar(extern) {
+    /* Banner dicht: de focus terug naar wat hem opende. Anders (eerste bezoek) nooit verloren op body (WCAG 2.4.3):
+       met het toetsenbord naar de skiplink, de volgende stap na de banner; met muis of aanraken stil naar de inhoud. */
+    function focusTerug(toets) {
+      var t = terug; terug = null;
+      if (t && doc.contains(t)) { t.focus(); return; }
+      var doel = toets ? $('.skip') || $('#inhoud') : $('#inhoud');
+      if (!doel) return;
+      if (doel.tagName === 'MAIN' && !doel.hasAttribute('tabindex')) doel.tabIndex = -1;
+      doel.focus({ preventScroll: true });
+    }
+    function klaar(extern, toets) {
       TS.toestemming.zet({ extern: extern });   /* het event sluit de banner */
       TS.meld(extern ? 'Je keuze is bewaard: externe inhoud mag laden.' : 'Je keuze is bewaard: alleen wat nodig is.');
-      if (terug && doc.contains(terug)) terug.focus();
-      terug = null;
+      focusTerug(toets);
     }
     c.addEventListener('click', function (e) {
       var k = e.target.closest('button');
       if (!k) return;
-      if (k.hasAttribute('data-cookie-alles')) klaar(true);
-      else if (k.hasAttribute('data-cookie-nodig')) klaar(false);
-      else if (k.hasAttribute('data-cookie-bewaar')) klaar(vink.checked);
+      var toets = !e.detail;   /* detail 0 = Enter of spatie */
+      if (k.hasAttribute('data-cookie-alles')) klaar(true, toets);
+      else if (k.hasAttribute('data-cookie-nodig')) klaar(false, toets);
+      else if (k.hasAttribute('data-cookie-bewaar')) klaar(vink.checked, toets);
       else if (k.hasAttribute('data-cookie-kies')) { toon(true); vink.focus(); }
     });
     /* Escape sluit zonder te kiezen: er verandert niets, en zonder eerdere keuze komt de vraag terug op de volgende pagina */
     c.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       c.hidden = true;
-      if (terug) terug.focus();
-      terug = null;
+      TS.vasteLagen();
+      focusTerug(true);
     });
     doc.addEventListener('click', function (e) {
       var k = e.target.closest('[data-cookie-instellingen]');
@@ -1318,7 +1417,7 @@
     /* zodra er een keuze is, verdwijnt de banner. Ze kan ook bij de kaart gemaakt zijn, in een ander tabblad, of op een
        andere pagina waarna de klant met de terugknop terugkeert. */
     var stand = JSON.stringify(TS.toestemming.lees());
-    TS.on('toestemming', function (e) { stand = JSON.stringify(e.detail); c.hidden = true; cookiestatus(); });
+    TS.on('toestemming', function (e) { stand = JSON.stringify(e.detail); c.hidden = true; TS.vasteLagen(); cookiestatus(); });
     function elders() {
       var t = TS.toestemming.lees();
       if (t && JSON.stringify(t) !== stand) TS.emit('toestemming', t);
@@ -1341,6 +1440,8 @@
   /* ---------------------------------------------------------------- start */
   function start() {
     tellers(); hartjes(); uren();
+    /* data.js komt na site.js (scripts() in bouw.py): openingsuren (SITE.hours) en tellers nog eens als hij er is */
+    if (!window.CATALOG && doc.querySelector('script[src*="assets/js/data.js"]')) TS.loadCatalog().then(function () { uren(); tellers(); }, function () {});
     kopScroll(); megamenu(); gsmMenu();
     wandel(); merkTabs(); prijslijst(); strook();
     wanden(); schuif(); stage(); merkIndex(); TS.rijen(); extern(); cookiebanner(); cookiestatus();
@@ -1359,13 +1460,17 @@
       var mis = function () {
         dyn.removeAttribute('aria-busy');
         dyn.innerHTML = '<div class="pd pd--melding"><div class="pd__kolom"><h1 class="pd__h1">Dit product kunnen we nu niet tonen</h1>' +
-          '<p>Probeer het zo meteen opnieuw, of bekijk <a href="' + ROOT + 'index.html#afdelingen">onze afdelingen</a>.</p></div></div>';
+          '<p>Probeer het zo meteen opnieuw, of bekijk <a href="' + TS.url('index.html') + '#afdelingen">onze afdelingen</a>.</p></div></div>';
       };
       if (!S || !S.live) { mis(); return; }
       S.laadLaag().then(function (L) { if (L) { L.dynamisch(); L.start(); } else mis(); });
       return;
     }
     if (!S || !S.live || body.classList.contains('p-afrekenen') || body.classList.contains('p-product')) return;
+    /* de productfeed (3 x products.json, ongeveer 230 KB) alleen waar producten, prijzen of aantallen staan:
+       kaarten, lijsten, tellers per afdeling of merk, zoeken, bewaard, mand, slaapwijzer. Niet op faq, beleid, blog,
+       advies of 404 (pakket 5-perf). De bewaard-teller in het menu telt daar gewoon wat in je browser staat. */
+    if (!$('.kaart[data-h], [data-raster], [data-mount], [data-wijzer-mount], .tegel__n, .index__meta, .pl__rij')) return;
     var go = function () { S.laadLaag().then(function (L) { if (L) L.start(); }); };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 200);
   }

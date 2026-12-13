@@ -1,7 +1,8 @@
 /* 2-Sleep voorbeeldshop · winkelmand (bouwer 2).
    De lade (op elke pagina) en de winkelmandpagina (winkelmand.html) op basis van TS.mand uit site.js.
-   Leveringsregels uit hun pagina Verzenden: gratis in België vanaf € 70 incl. btw, anders minimaal € 7,95;
-   vanaf 30 kg per zending een aparte regeling. Er wordt niets besteld of betaald. */
+   Leveringsregels uit hun pagina Verzenden: gratis in België vanaf een bedrag, anders een minimum per bestelling;
+   vanaf 30 kg per zending een aparte regeling. De bedragen staan in _bron/inhoud.py (GRATIS_LEVERING_VANAF,
+   VERZENDKOST_MIN) en komen via <body data-gratis-vanaf data-verzendkost>. Er wordt niets besteld of betaald. */
 (function () {
   'use strict';
   var TS = window.TS;
@@ -45,9 +46,13 @@
     });
   }
 
+  /* vaste regels uit _bron/inhoud.py (GRATIS_LEVERING_VANAF, VERZENDKOST_MIN, RETOUR_KORT), via <body data-...>;
+     de getallen hieronder zijn alleen een vangnet voor een oude pagina zonder die attributen */
+  var BD = document.body.dataset;
   var LEV = TS.levering = {
-    gratisVanaf: (window.SITE && window.SITE.freeShippingFrom) || 70,
-    minKost: (window.SITE && window.SITE.shippingCost) || 7.95
+    gratisVanaf: parseFloat(BD.gratisVanaf) || (window.SITE && window.SITE.freeShippingFrom) || 70,
+    minKost: parseFloat(BD.verzendkost) || (window.SITE && window.SITE.shippingCost) || 7.95,
+    retour: BD.retour || '14 dagen retour in de originele, ongeopende verpakking'
   };
 
   var IC = {
@@ -94,7 +99,7 @@
     var naam = esc(x.name || '');
     var stuk = (x.qty || 1) > 1 ? '<span class="mregel__stuk">' + x.qty + ' × ' + TS.prijs(x.price) + '</span>' : '';
     var k = esc(x.key);
-    var url = x.url ? R + esc(x.url) : esc(TS.productUrl(x.handle));
+    var url = x.url ? esc(TS.url(x.url)) : esc(TS.productUrl(x.handle));
     return '<li class="mregel" data-key="' + k + '">' +
       '<a href="' + url + '" tabindex="-1" aria-hidden="true">' + TS.miniPlaat(x) + '</a>' +
       '<div class="mregel__info">' +
@@ -260,9 +265,9 @@
     if (!items.length) {
       lijf.innerHTML = '<div class="mleeg">' + meldingenHtml() + '<p class="mleeg__kop">Je winkelmand is leeg.</p>' +
         '<p>Kijk rustig rond in onze afdelingen, of laat je helpen met de slaapwijzer.</p>' +
-        '<ul class="mleeg__links"><li><a class="tlink" href="' + R + 'collectie/boxsprings.html">Bedden</a></li>' +
-        '<li><a class="tlink" href="' + R + 'textiel.html">Textiel</a></li>' +
-        '<li><a class="tlink" href="' + R + 'slaapwijzer.html">Probeer de slaapwijzer</a></li></ul>' +
+        '<ul class="mleeg__links"><li><a class="tlink" href="' + TS.url('collectie/boxsprings.html') + '">Bedden</a></li>' +
+        '<li><a class="tlink" href="' + TS.url('textiel.html') + '">Textiel</a></li>' +
+        '<li><a class="tlink" href="' + TS.url('slaapwijzer.html') + '">Probeer de slaapwijzer</a></li></ul>' +
         '<section class="lade__recent" data-lade-recent hidden aria-labelledby="lade-recent-kop"><h3 class="lade__subkop" id="lade-recent-kop">Recent bekeken</h3><ul class="minirijen" data-lade-recent-lijst></ul></section></div>';
       voet.hidden = true;
       if (TS.recent.list().length) {
@@ -278,8 +283,8 @@
     voet.hidden = false;
     voet.innerHTML = somHtml() +
       '<p class="lade__btw">Prijzen incl. btw. Levering of gratis afhalen in Heers kies je bij het afrekenen.</p>' +
-      '<a class="knop knop--vol" href="' + R + 'afrekenen.html">Afrekenen</a>' +
-      '<div class="lade__links"><a class="tlink" href="' + R + 'winkelmand.html">Bekijk je winkelmand</a><button type="button" class="tlink" data-lade-sluit>Verder winkelen</button></div>' +
+      '<a class="knop knop--vol" href="' + TS.url('afrekenen.html') + '">Afrekenen</a>' +
+      '<div class="lade__links"><a class="tlink" href="' + TS.url('winkelmand.html') + '">Bekijk je winkelmand</a><button type="button" class="tlink" data-lade-sluit>Verder winkelen</button></div>' +
       (KASSA ? '' : '<p class="lade__voorbeeld">Online bestellen staat nog uit: er wordt niets besteld of betaald.</p>');
     if (nieuwKey) {   /* het nieuwe product in beeld */
       var r = $$('.mregel', lijf).filter(function (li) { return li.getAttribute('data-key') === nieuwKey; })[0];
@@ -333,22 +338,22 @@
       var f = pagina.getAttribute('data-leeg-foto');
       pagina.innerHTML = '<div class="mp__leeg"><div class="mp__leegtekst">' + meldingenHtml() + '<p class="lead">Je winkelmand is leeg.</p>' +
         '<p>Textiel, kussens en wasparfum bestel je hier gewoon online. Een bed kies je liefst na het liggen: kom gerust langs in Heers.</p>' +
-        '<ul class="mleeg__links"><li><a class="tlink" href="' + R + 'collectie/kussens.html">Bekijk de kussens</a></li>' +
-        '<li><a class="tlink" href="' + R + 'index.html#afdelingen">Alle afdelingen</a></li>' +
-        '<li><a class="tlink" href="' + R + 'bezoek.html">Kom langs in de showroom</a></li></ul></div>' +
+        '<ul class="mleeg__links"><li><a class="tlink" href="' + TS.url('collectie/kussens.html') + '">Bekijk de kussens</a></li>' +
+        '<li><a class="tlink" href="' + TS.url('index.html') + '#afdelingen">Alle afdelingen</a></li>' +
+        '<li><a class="tlink" href="' + TS.url('bezoek.html') + '">Kom langs in de showroom</a></li></ul></div>' +
         (f ? '<figure class="mp__leegfoto"><img src="' + esc(f) + '" alt="' + esc(pagina.getAttribute('data-leeg-alt') || '') + '" width="900" height="1125" loading="lazy" decoding="async"></figure>' : '') +
         '</div>';
     } else {
       pagina.innerHTML = '<section class="mp__regels" aria-labelledby="mp-regels-kop"><h2 id="mp-regels-kop" class="vh">Producten in je winkelmand</h2>' + kassaVraag() + (onder ? '' : meldingenHtml()) + TS.mandRegels(items, true) + notitieHtml() + '</section>' +
         '<aside class="mp__som" aria-labelledby="mp-som-kop"><h2 id="mp-som-kop">Overzicht</h2>' + leveringHtml() + somHtml() +
         '<p class="lade__btw">Prijzen incl. btw. Levering of gratis afhalen in Heers kies je bij het afrekenen.</p>' + (onder ? meldingenHtml() : '') +
-        '<a class="knop knop--vol" href="' + R + 'afrekenen.html">Afrekenen</a>' +
+        '<a class="knop knop--vol" href="' + TS.url('afrekenen.html') + '">Afrekenen</a>' +
         '<ul class="service">' + (TS.mand.heeftBed() ?
           '<li>' + icoon('levering') + '<span>Elke levering verzorgen we zelf</span></li>' +
           '<li>' + icoon('winkel') + '<span>Gratis afhalen in Heers</span></li>' :
           '<li>' + icoon('winkel') + '<span>Gratis afhalen in Heers, klaar vanaf 24 uur</span></li>' +
-          '<li>' + icoon('levering') + '<span>Gratis levering in België vanaf € 70</span></li>' +
-          '<li>' + icoon('retour') + '<span>14 dagen retour in de originele, ongeopende verpakking</span></li>') +
+          '<li>' + icoon('levering') + '<span>Gratis levering in België vanaf ' + TS.prijs(LEV.gratisVanaf) + '</span></li>' +
+          '<li>' + icoon('retour') + '<span>' + esc(LEV.retour) + '</span></li>') +
         '</ul>' +
         (KASSA ? '' : '<p class="lade__voorbeeld">Online bestellen staat nog uit: er wordt niets besteld of betaald.</p>') + '</aside>';
     }
@@ -356,7 +361,11 @@
   }
   function tekenRecent(zonder) {
     var s = $('[data-mp-recent]');
-    if (!s || !window.CATALOG) return;
+    if (!s) return;
+    if (!window.CATALOG) {   /* data.js staat na mand.js in de html: even wachten */
+      if (TS.recent.list().length) TS.loadCatalog().then(function () { tekenRecent(zonder); }, function () {});
+      return;
+    }
     var l = TS.recent.list().filter(function (h) { return zonder.indexOf(h) === -1; }).map(TS.product).filter(Boolean);
     if (!l.length) { s.hidden = true; return; }
     TS.metFocus(s, function () { $('[data-rij-spoor]', s).innerHTML = l.map(function (p) { return '<li>' + TS.kaart(p, { sizes: '(min-width: 1024px) 21vw, 45vw' }) + '</li>'; }).join(''); });

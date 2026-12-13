@@ -303,10 +303,16 @@
       if (e.target.closest('[data-plus]')) veld.value = Math.min(99, (parseInt(veld.value, 10) || 1) + 1);
     });
     form.addEventListener('submit', function (e) { e.preventDefault(); inMand(); });
+    /* ?variant=<id> (zoals in Shopify, en de url van elke variant in de JSON-LD): die variant staat gekozen */
+    var qv = null;
+    try { qv = new URLSearchParams(location.search).get('variant'); } catch (e) { qv = null; }
+    var qvV = qv ? V.filter(function (x) { return String(x.id) === qv; })[0] : null;
+    if (qvV) herstelKeuze({ id: qvV.id }, {});
     /* wat de klant al koos of aanklikte voor dit script klaar was (trage verbinding), telt mee; onsubmit: zie product() in bouw_paginas.py */
     var vooraf = $$('.optie input:checked', form);
     form.onsubmit = null;
     teken();
+    if (qvV) { var plek = keuzePlek(); if (plek != null) naar(plek, false); }
     vooraf.forEach(function (x) { if (!x.disabled) { x.checked = true; x.dispatchEvent(new Event('change', { bubbles: true })); } });
     if (form.hasAttribute('data-geklikt')) inMand();
   }
@@ -335,6 +341,7 @@
     /* de galerij is opnieuw gemaakt: stond de klant bij de foto van zijn keuze, dan blijft hij daar */
     var foto = bijKeuze ? keuzePlek() : null;
     if (foto != null) naar(foto, false);
+    ldBijwerken();
   }
   /* true = een eerdere keuze bestaat niet meer en is gewist */
   function herstelKeuze(oudeV, keuze) {
@@ -355,6 +362,64 @@
       sel2[oi].auto = (keuze[o.name + o.type] || {}).auto;
     });
     return gewist;
+  }
+
+  /* ---------------- JSON-LD (gestructureerde data in de <head>) volgt de live gegevens uit Shopify: prijs en beschikbaarheid
+     per variant (sku = variant-ID), de laagste en hoogste prijs bij een AggregateOffer, en de naam als de titel in Shopify
+     veranderde. Zo leest Google in de markup hetzelfde als op de pagina. Zelfde regels als ld_beschikbaar() in
+     bouw_paginas.py; weg = het product bestaat niet meer in Shopify (Discontinued). */
+  var ldEl = document.querySelector('script[type="application/ld+json"]'), ldTxt = ldEl ? ldEl.textContent : '';
+  /* de kop zonder merk (data-kop op de h1, 12/12/2026: de h1 is merk + kop) */
+  function kopNu() { var h = $('.pd__h1', main); return h ? (h.getAttribute('data-kop') || h.textContent || '') : ''; }
+  var kop0 = kopNu();
+  function ldBijwerken(weg) {
+    if (!ldEl) return;
+    try {
+      var d = JSON.parse(ldTxt), S = 'https://schema.org/', graph = d['@graph'] || [];
+      var g = graph.filter(function (n) { return n['@type'] === 'Product' || n['@type'] === 'ProductGroup'; })[0];
+      if (!g) return;
+      var VV = {};
+      P.variants.forEach(function (v) { VV[String(v.id)] = v; });
+      var staat = function (v) {
+        if (weg) return S + 'Discontinued';
+        if (P.status === 'verkocht') return S + 'SoldOut';
+        return P.status === 'beschikbaar' && v && v.a && !v.m && !v.weg ? S + 'InStock' : S + 'OutOfStock';
+      };
+      var zet = function (o, v) {
+        if (!o || o['@type'] !== 'Offer') return;
+        if (v && !v.m && v.p) o.price = Number(v.p).toFixed(2);
+        o.availability = staat(v);
+      };
+      if (g.hasVariant) g.hasVariant.forEach(function (x) { zet(x.offers, VV[x.sku]); });
+      else if (g.offers && g.offers['@type'] === 'Offer') zet(g.offers, VV[g.sku]);
+      else if (g.offers) {
+        var ok = P.variants.filter(function (v) { return !v.m && v.p && !v.weg; });
+        var pr = ok.map(function (v) { return v.p; });
+        if (pr.length) {
+          g.offers.lowPrice = Math.min.apply(null, pr).toFixed(2);
+          g.offers.highPrice = Math.max.apply(null, pr).toFixed(2);
+          g.offers.offerCount = ok.length;
+        }
+        g.offers.availability = staat(ok.filter(function (v) { return v.a; })[0] || ok[0]);
+      }
+      /* nieuwe titel in Shopify (shopify-live.js zet de h1): dezelfde wissel in de namen en in het kruimelpad */
+      var kop = kopNu();
+      if (kop && kop0 && kop !== kop0) {
+        /* ook de vorm met kleine beginletter na het merk ("Dauny kussen Capa Millet", kop_na_merk() in bouw.py) */
+        var lc = function (x) { return x.charAt(0).toLowerCase() + x.slice(1); };
+        var nm = function (o) { if (o && typeof o.name === 'string') o.name = o.name.split(kop0).join(kop).split(lc(kop0)).join(lc(kop)); };
+        nm(g);
+        (g.hasVariant || []).forEach(nm);
+        graph.forEach(function (n) {
+          if (n['@type'] !== 'BreadcrumbList') return;
+          var l = n.itemListElement[n.itemListElement.length - 1];
+          if (l) l.name = kop;
+        });
+        kop0 = kop;
+      }
+      var nieuw = JSON.stringify(d).replace(/<\//g, '<\\/');
+      if (nieuw !== ldTxt) { ldEl.textContent = nieuw; ldTxt = nieuw; }
+    } catch (e) { /* ongeldige of ontbrekende JSON-LD: de bouw blijft staan */ }
   }
 
   /* ---------------- live uit Shopify (TS.shopify in site.js, schakelaar LIVE_ACTIEF).
@@ -378,13 +443,14 @@
       main.setAttribute('data-shopify', l.mislukt ? 'deels' : 'ok');
       main.setAttribute('data-shopify-gewijzigd', String(n));
       teken();
+      ldBijwerken();
       var v = gekozenVariant(), melding = form && $('[data-koop-melding]', form);
       if (v && !v.a && melding) melding.textContent = 'Deze uitvoering is uitverkocht.';
       /* de rest (titel, beschrijving, foto's, varianten, verdwenen product), daarna de lijsten en het menu */
       if (!S.laadLaag) return;   /* oudere site.js uit de cache van de browser */
       S.laadLaag().then(function (L) {
         if (!L) return;
-        if (!l.mislukt && !P.dynamisch) TS.naKlik(function () { L.productPagina(TS.pd, l); });
+        if (!l.mislukt && !P.dynamisch) TS.naKlik(function () { L.productPagina(TS.pd, l); ldBijwerken(main.hasAttribute('data-weg')); });
         var go = function () { L.start(); };
         if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 300);
       });
@@ -407,11 +473,23 @@
   function zetMelding(tekst) {
     var m = $('[data-koop-melding]', form); if (m) m.textContent = tekst;
     $$('.optie__fout', form).forEach(function (x) { x.remove(); });
+    $$('[aria-invalid]', form).forEach(function (x) { x.removeAttribute('aria-invalid'); });
+    $$('fieldset[data-fout-bij]', form).forEach(function (fs) {
+      var ids = (fs.getAttribute('aria-describedby') || '').split(' ').filter(function (id) { return id && id !== fs.getAttribute('data-fout-bij'); });
+      if (ids.length) fs.setAttribute('aria-describedby', ids.join(' ')); else fs.removeAttribute('aria-describedby');
+      fs.removeAttribute('data-fout-bij');
+    });
   }
-  /* de vraag komt bij de keuze die ontbreekt: onder de knop staat ze na het schuiven meestal uit beeld */
+  /* de vraag komt bij de keuze die ontbreekt: onder de knop staat ze na het schuiven meestal uit beeld.
+     Gekoppeld aan de keuze (aria-describedby, aria-invalid): wie later terugkeert naar de knoppen, hoort de vraag opnieuw. */
   function vraag(mis) {
     zetMelding('');
-    $('legend', mis.fs).insertAdjacentHTML('afterend', '<p class="veld__fout optie__fout" role="alert"><span aria-hidden="true">!</span> Kies eerst je ' + TS.esc(mis.naam) + '.</p>');
+    var id = 'fout-' + (mis.fs.getAttribute('data-optie') || '0') + (mis.fs.getAttribute('data-deel') || '');
+    $('legend', mis.fs).insertAdjacentHTML('afterend', '<p class="veld__fout optie__fout" id="' + id + '" role="alert"><span aria-hidden="true">!</span> Kies eerst je ' + TS.esc(mis.naam) + '.</p>');
+    var al = mis.fs.getAttribute('aria-describedby');
+    mis.fs.setAttribute('aria-describedby', (al ? al + ' ' : '') + id);
+    mis.fs.setAttribute('data-fout-bij', id);
+    $$('input', mis.fs).forEach(function (i) { i.setAttribute('aria-invalid', 'true'); });
   }
   /* foto voor de mand: die van de gekozen kleur of uitvoering, zoals de galerij ze toont.
      Bij een bed is dat een stofstaal, en zonder eigen foto per keuze is er niets te kiezen: dan de foto van het product. */
@@ -462,6 +540,7 @@
       balk.classList.toggle('is-aan', aan);
       balk.setAttribute('aria-hidden', aan ? 'false' : 'true');
       $('[data-balk-knop]', balk).tabIndex = aan ? 0 : -1;
+      if (TS.vasteLagen) TS.vasteLagen();   /* scroll-padding onderaan: focus niet achter de balk (site.js) */
     };
     /* een knop die nog onder het scherm staat, telt mee als zichtbaar: zo komt de balk ook na een sprong in één keer voorbij de knop */
     new IntersectionObserver(function (es) { es.forEach(function (en) { knopZicht = en.isIntersecting; }); zet(); }, { rootMargin: '0px 0px 100000px 0px' }).observe(hoofdKnop);
@@ -503,11 +582,26 @@
       TS.hartjes();
     } else recent.hidden = true;
   }
-  recentTekenen();
+  /* de productpagina laadt data.js niet meer mee (pakket 5-perf): de catalogus komt pas als "Recent bekeken" bijna in
+     beeld is, en alleen als er iets anders recent bekeken is */
+  (function () {
+    var recent = $('[data-recent]', main);
+    if (!recent || window.CATALOG) { recentTekenen(); return; }
+    if (!TS.recent.list().some(function (h) { return h !== P.handle; })) return;
+    var laad = function () { TS.loadCatalog().then(recentTekenen, function () {}); };
+    if (!('IntersectionObserver' in window)) { laad(); return; }
+    var io = new IntersectionObserver(function (es) {
+      if (es.some(function (x) { return x.isIntersecting; })) { io.disconnect(); laad(); }
+    }, { rootMargin: '600px 0px' });
+    /* de sectie zelf is nog verborgen (en snijdt dus nooit het scherm): kijk naar het zichtbare blok ervoor */
+    var buur = recent.previousElementSibling;
+    while (buur && buur.hidden) buur = buur.previousElementSibling;
+    io.observe(buur || $('.voet') || main);
+  })();
   TS.on('catalogus', recentTekenen);
 
   /* wat de live laag nodig heeft om de pagina bij te werken */
-  TS.pd = { P: P, main: main, form: form, teken: teken, zetOpties: zetOpties, galerijInit: galerijInit, leesMeer: leesMeer, koopbalk: koopbalk };
+  TS.pd = { P: P, main: main, form: form, teken: teken, zetOpties: zetOpties, galerijInit: galerijInit, leesMeer: leesMeer, koopbalk: koopbalk, ld: ldBijwerken };
 
   if (form) live();
 })();
